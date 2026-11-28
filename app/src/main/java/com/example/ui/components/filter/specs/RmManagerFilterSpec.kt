@@ -289,5 +289,26 @@ object RmManagerFilterSpec {
         newMap[FIELD_SORT] = FilterValue.Sort(sortId)
         return newMap
     }
+
+    fun withCategory(state: FilterState, category: RmFilterCategory): FilterState {
+        val id = when (category) {
+            RmFilterCategory.PENDING_ONLY -> CAT_PENDING_ONLY
+            RmFilterCategory.RM_ACCOUNTS -> CAT_RM_ACCOUNTS
+            RmFilterCategory.RM_OTHERS -> CAT_RM_OTHERS
+            RmFilterCategory.SETTLED_ONLY -> CAT_SETTLED_ONLY
+            RmFilterCategory.UNRECONCILED -> CAT_UNRECONCILED
+            RmFilterCategory.RECONCILED -> CAT_RECONCILED
+            RmFilterCategory.HIGH_LIABILITY -> CAT_HIGH_LIABILITY
+            RmFilterCategory.RECENT_WEEK -> CAT_RECENT_WEEK
+            RmFilterCategory.ALL -> CAT_ALL
+        }
+        val newMap = state.toMutableMap()
+        if (category == RmFilterCategory.ALL) {
+            newMap.remove(FIELD_CATEGORY)
+        } else {
+            newMap[FIELD_CATEGORY] = FilterValue.ToggleGroup(setOf(id))
+        }
+        return newMap
+    }
 }
 

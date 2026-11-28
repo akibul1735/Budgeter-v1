@@ -159,11 +159,13 @@ import com.example.data.model.Transaction
 import com.example.data.model.TransactionStatus
 import com.example.data.model.TransactionType
 import com.example.data.model.TransactionWithDetails
+import com.example.ui.components.RmMoreFilterSheet
+import com.example.ui.components.RmSortFilterSheet
 import com.example.ui.components.filter.FilterState
 import com.example.ui.components.filter.FilterValue
 import com.example.ui.components.filter.UnifiedActiveFilterBar
-import com.example.ui.components.filter.UnifiedFilterDialog
 import com.example.ui.components.filter.activeFilterCount
+import com.example.ui.components.filter.isActive
 import com.example.ui.components.filter.specs.RmManagerFilterSpec
 import com.example.ui.components.filter.withSearchQuery
 import com.example.ui.theme.SolidExpense
@@ -250,7 +252,8 @@ fun RmManagerScreen(
             } catch (_: Exception) {}
         }
     }
-    var isUnifiedFilterOpen by remember { mutableStateOf(false) }
+    var showSortFilterSheet by remember { mutableStateOf(false) }
+    var showMoreFilterSheet by remember { mutableStateOf(false) }
     var isSortMenuExpanded by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableStateOf(0) }
 
@@ -457,7 +460,7 @@ fun RmManagerScreen(
                         // United Single Filter & Settings Button with Active Badge
                         val rmSpec = remember { RmManagerFilterSpec.createSpec() }
                         val activeFilterCnt = rmSpec.activeFilterCount(filterState)
-                        IconButton(onClick = { isUnifiedFilterOpen = true }) {
+                        IconButton(onClick = { showSortFilterSheet = true }) {
                             if (activeFilterCnt > 0) {
                                 BadgedBox(
                                     badge = {
@@ -619,7 +622,7 @@ fun RmManagerScreen(
                     for ((k, v) in updatedExtra) merged[k] = v
                     updateFilterState(merged)
                 },
-                onOpenFilterDialog = { isUnifiedFilterOpen = true },
+                onOpenFilterDialog = { showMoreFilterSheet = true },
                 languageMode = languageMode,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
@@ -874,19 +877,35 @@ fun RmManagerScreen(
         )
     }
 
-    // Unified RM Filter & Settings Dialog
-    if (isUnifiedFilterOpen) {
-        val rmSpec = remember { RmManagerFilterSpec.createSpec() }
-        UnifiedFilterDialog(
-            spec = rmSpec,
-            initialState = filterState,
+    val rmSpec = remember { RmManagerFilterSpec.createSpec() }
+
+    if (showSortFilterSheet) {
+        RmSortFilterSheet(
+            sortOption = selectedSortOption,
+            statusFilter = selectedStatusFilter,
+            hideZeroBalance = hideZeroBalance,
+            hasActiveFilters = rmSpec.isActive(filterState),
             languageMode = languageMode,
-            onDismiss = { isUnifiedFilterOpen = false },
-            onApply = { newState ->
-                updateFilterState(newState)
-                isUnifiedFilterOpen = false
+            onSortChange = { updateFilterState(RmManagerFilterSpec.withSort(filterState, it)) },
+            onStatusChange = { updateFilterState(RmManagerFilterSpec.withStatusFilter(filterState, it)) },
+            onHideZeroChange = { updateFilterState(RmManagerFilterSpec.withHideZero(filterState, it)) },
+            onMoreFilters = {
+                showSortFilterSheet = false
+                showMoreFilterSheet = true
             },
-            countProvider = { candidateState ->
+            onClearFilters = {
+                updateFilterState(emptyMap())
+                showSortFilterSheet = false
+            },
+            onDismiss = { showSortFilterSheet = false }
+        )
+    }
+
+    if (showMoreFilterSheet) {
+        RmMoreFilterSheet(
+            filterState = filterState,
+            languageMode = languageMode,
+            resultCountProvider = { candidateState ->
                 val q = RmManagerFilterSpec.getSearchQuery(candidateState)
                 val cat = RmManagerFilterSpec.getCategory(candidateState)
                 val src = RmManagerFilterSpec.getSourceFilter(candidateState)
@@ -906,7 +925,12 @@ fun RmManagerScreen(
                     statusFilter = st,
                     hideZeroBalance = hz
                 ).allEntities.size
-            }
+            },
+            onApply = { newState ->
+                updateFilterState(newState)
+                showMoreFilterSheet = false
+            },
+            onDismiss = { showMoreFilterSheet = false }
         )
     }
 }
