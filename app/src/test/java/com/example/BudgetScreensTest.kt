@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Account
@@ -22,6 +23,10 @@ import com.example.ui.dialogs.AddEditTransactionSheet
 import com.example.ui.screens.CategoryBudgetTrackingItem
 import com.example.ui.screens.CategoryGroupBudgetTracking
 import com.example.ui.screens.LedgerScreen
+import com.example.ui.screens.MainAppContainer
+import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.viewmodel.BudgetViewModel
+import com.example.util.PermissionPreferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
@@ -201,4 +206,56 @@ class BudgetScreensTest {
         // Group Remaining = SUM(all Category Remaining amounts) = 2,000৳
         assertEquals(2000.0, group.remainingAmount, 0.001)
     }
+
+    @Test
+    fun testNavigateToBudgetTabInMainAppContainer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        PermissionPreferences.getInstance(app).markPromptDismissed()
+        val viewModel = BudgetViewModel(app)
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                MainAppContainer(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Click Budget tab in bottom navigation
+        composeTestRule.onNodeWithTag("bottom_nav_budget").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        // Verify BudgetTrackingScreen rendered and bottom mode toggle works
+        composeTestRule.onNodeWithTag("budget_mode_expense").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_income").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_all").assertExists().performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testBudgetTrackingScreenDemoModeAndInteractions() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        PermissionPreferences.getInstance(app).markPromptDismissed()
+        val viewModel = BudgetViewModel(app)
+        viewModel.setDemoMode(true)
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                MainAppContainer(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("bottom_nav_budget").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("budget_display_type_button").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_view_button").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_sort_button").assertExists().performClick()
+        composeTestRule.waitForIdle()
+    }
 }
+
