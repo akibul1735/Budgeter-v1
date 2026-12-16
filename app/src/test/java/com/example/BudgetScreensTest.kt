@@ -1,6 +1,7 @@
 package com.example
 
 import android.app.Application
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,20 +16,34 @@ import com.example.data.model.Category
 import com.example.data.model.CategoryType
 import com.example.data.model.LanguageMode
 import com.example.data.model.MonthlyBudget
+import com.example.data.model.SavingsGoal
+import com.example.data.model.SavingsGoalWithDetails
+import com.example.data.model.SavingsSummary
 import com.example.data.model.Transaction
 import com.example.data.model.TransactionType
 import com.example.data.model.TransactionWithDetails
 import com.example.data.repository.AccountWithBalance
+import com.example.ui.components.BudgetDateRangePreset
+import com.example.ui.components.BudgetFilterState
 import com.example.ui.dialogs.AddEditTransactionSheet
+import com.example.ui.screens.BudgetTrackingScreen
 import com.example.ui.screens.CategoryBudgetTrackingItem
 import com.example.ui.screens.CategoryGroupBudgetTracking
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MainAppContainer
+import com.example.ui.screens.SavingsGoalsScreen
+import com.example.ui.theme.AppThemeConfig
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.BudgetViewModel
 import com.example.util.PermissionPreferences
+import com.example.util.TabFilterPreferences
+import com.example.util.TabPosition
+import com.example.util.TabPreferences
+import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -256,6 +271,163 @@ class BudgetScreensTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("budget_sort_button").assertExists().performClick()
         composeTestRule.waitForIdle()
+        viewModel.setDemoMode(false)
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testNavigateToBudgetTabWithTopBarAndDuplicateTabPrefs() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        PermissionPreferences.getInstance(app).markPromptDismissed()
+        TabPreferences.resetInstanceForTesting()
+        TabFilterPreferences.resetInstanceForTesting()
+
+        // Inject duplicate BUDGET entries and invalid active tab / non-finite JSON filter state
+        app.getSharedPreferences("budgeter_tab_prefs", Context.MODE_PRIVATE).edit()
+            .putString("tab_nav_position", TabPosition.TOP.name)
+            .putString("tab_nav_order", "MAIN,BUDGET,BUDGET,TRANSACTIONS,SAVINGS_GOALS")
+            .putString("tab_nav_enabled", "MAIN,BUDGET,TRANSACTIONS,SAVINGS_GOALS")
+            .commit()
+        TabPreferences.getInstance(app).reload()
+
+        app.getSharedPreferences("budgeter_tab_filter_prefs", Context.MODE_PRIVATE).edit()
+            .putString("budget_tracking_tab", "unexpected_value")
+            .putString("budget_tracking_filter", """{"datePreset":"ALL_TIME","minAmt":"NaN"}""")
+            .commit()
+        TabFilterPreferences.resetInstanceForTesting()
+
+        val loadedTabPrefs = TabPreferences.getInstance(app).config.value
+        assertEquals(TabPosition.TOP, loadedTabPrefs.position)
+        assertEquals(loadedTabPrefs.visibleTabs.distinct().size, loadedTabPrefs.visibleTabs.size)
+        assertEquals("ALL", TabFilterPreferences.getInstance(app).budgetTrackingActiveTab)
+
+        val viewModel = BudgetViewModel(app)
+        viewModel.setTabPosition(TabPosition.TOP)
+        composeTestRule.setContent {
+            MyApplicationTheme(themeConfig = AppThemeConfig(mode = ThemeMode.DARK)) {
+                MainAppContainer(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("top_nav_budget").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("budget_tracking_screen").assertExists()
+        composeTestRule.onNodeWithTag("budget_mode_expense").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_income").assertExists().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_all").assertExists().performClick()
+        composeTestRule.waitForIdle()
+
+        viewModel.resetTabDefaults()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testBudgetTrackingScreenOrphanedCategoriesNaNAndBangla() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        PermissionPreferences.getInstance(app).markPromptDismissed()
+        TabFilterPreferences.resetInstanceForTesting()
+        TabFilterPreferences.getInstance(app).budgetTrackingActiveTab = "unknown_mode"
+        TabFilterPreferences.getInstance(app).budgetTrackingFilterState = BudgetFilterState(
+            datePreset = BudgetDateRangePreset.THIS_MONTH,
+            excludeZeroAmounts = false
+        )
+
+        val now = System.currentTimeMillis()
+        val cal = Calendar.getInstance()
+        val year = cal.get(Calendar.YEAR)
+        val month = cal.get(Calendar.MONTH) + 1
+
+        val cashAcc = Account(id = 1, nameEn = "Cash", nameBn = "নগদ", type = AccountType.ASSET)
+        val expParent = Category(id = 10, nameEn = "Living", nameBn = "বাসস্থান", iconName = "Home", colorHex = "#FF5722", type = CategoryType.EXPENSE, parentId = null)
+        val expChild = Category(id = 11, nameEn = "Rent", nameBn = "ভাড়া", iconName = "Home", colorHex = "#FF5722", type = CategoryType.EXPENSE, parentId = 10, budgetLimit = Double.NaN)
+        // Orphaned expense and income categories (both produce "Others" group)
+        val expOrphan = Category(id = 12, nameEn = "Misc Expense", nameBn = "অন্যান্য ব্যয়", iconName = "ShoppingBag", colorHex = "#E91E63", type = CategoryType.EXPENSE, parentId = 999L, budgetLimit = 500.0)
+        val incOrphan = Category(id = 13, nameEn = "Misc Income", nameBn = "অন্যান্য আয়", iconName = "Payments", colorHex = "#4CAF50", type = CategoryType.INCOME, parentId = 888L, budgetLimit = Double.POSITIVE_INFINITY)
+
+        val tx1 = Transaction(id = 1, amount = Double.NaN, type = TransactionType.EXPENSE, categoryId = 10, subCategoryId = 11, creditAccountId = 1, dateEpochMs = now, note = "Broken amount")
+        val tx2 = Transaction(id = 2, amount = 250.0, type = TransactionType.EXPENSE, categoryId = 12, creditAccountId = 1, dateEpochMs = now, note = "Orphan exp")
+        val tx3 = Transaction(id = 3, amount = 1000.0, type = TransactionType.INCOME, categoryId = 13, debitAccountId = 1, dateEpochMs = now, note = "Orphan inc")
+
+        val budgets = listOf(
+            MonthlyBudget(id = 1, year = year, month = month, itemType = "EXPENSE", itemId = 12, budgetedAmount = 400.0),
+            MonthlyBudget(id = 2, year = year, month = month, itemType = "INCOME", itemId = 13, budgetedAmount = Double.NaN)
+        )
+        val txs = listOf(
+            TransactionWithDetails(tx1, null, cashAcc, expParent, expChild),
+            TransactionWithDetails(tx2, null, cashAcc, expOrphan, null),
+            TransactionWithDetails(tx3, cashAcc, null, incOrphan, null)
+        )
+
+        val viewModel = BudgetViewModel(app)
+        composeTestRule.setContent {
+            MyApplicationTheme(themeConfig = AppThemeConfig(mode = ThemeMode.DARK)) {
+                BudgetTrackingScreen(
+                    viewModel = viewModel,
+                    allCategories = listOf(expParent, expChild, expOrphan, incOrphan),
+                    allAccounts = listOf(cashAcc),
+                    accountsWithBalances = listOf(AccountWithBalance(cashAcc, 5000.0)),
+                    transactionsWithDetails = txs,
+                    monthlyBudgets = budgets,
+                    selectedYear = year,
+                    selectedMonth = month,
+                    languageMode = LanguageMode.BANGLA,
+                    onNavigateToBudgetMaker = {},
+                    onAddTransactionWithCategory = {},
+                    onEditTransaction = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("budget_tracking_screen").assertExists()
+        // Cycle display mode through Groups and Categories (flattened) and Views/Sort
+        composeTestRule.onNodeWithTag("budget_display_type_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_display_type_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_view_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_expense").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_income").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("budget_mode_all").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testSavingsGoalsScreenResilientToNaNProgress() {
+        val goal = SavingsGoal(id = 1, name = "Emergency", targetAmount = 0.0)
+        val summary = SavingsSummary(
+            totalTarget = 0.0,
+            totalSaved = Double.NaN,
+            totalRemaining = 0.0,
+            totalDeficit = 0.0,
+            activeGoalsCount = 1,
+            completedGoalsCount = 0,
+            overallProgressPercent = Float.NaN
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                SavingsGoalsScreen(
+                    goalsWithDetails = listOf(SavingsGoalWithDetails(goal = goal)),
+                    savingsSummary = summary,
+                    accountsWithBalances = emptyList(),
+                    languageMode = LanguageMode.ENGLISH,
+                    onSaveGoal = { _, _ -> },
+                    onDeleteGoal = {},
+                    onToggleCompleted = { _, _ -> },
+                    onUpdateAllocation = { _, _, _ -> },
+                    onOpenDrawer = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertTrue(SavingsGoalWithDetails(goal = goal).progressPercent.isFinite())
     }
 }
 

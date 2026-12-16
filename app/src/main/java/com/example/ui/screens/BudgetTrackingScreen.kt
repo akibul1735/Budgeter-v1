@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -187,6 +188,25 @@ private val SoftCyan = Color(0xFF38BDF8)
 private val SlateText = Color(0xFF64748B)
 private val AmberGold = Color(0xFFD97706)
 
+private fun Double.finiteOrZero(): Double = if (this.isFinite()) this else 0.0
+private fun Float.finiteIn(min: Float, max: Float): Float = (if (this.isFinite()) this else min).coerceIn(min, max)
+private fun Double.safePercentInt(divisor: Double): Int {
+    val safeNum = this.finiteOrZero()
+    val safeDiv = divisor.finiteOrZero()
+    if (safeDiv <= 0.0) return 0
+    val pct = (safeNum / safeDiv) * 100.0
+    return if (pct.isFinite()) pct.roundToInt() else 0
+}
+private fun normalizeBudgetTabMode(raw: String?): String = when (raw?.trim()?.uppercase()) {
+    "EXPENSE" -> "EXPENSE"
+    "INCOME" -> "INCOME"
+    else -> "ALL"
+}
+private fun groupStateKey(group: CategoryGroupBudgetTracking): String {
+    val typePrefix = if ((group.parentCategory?.type ?: group.items.firstOrNull()?.category?.type) == CategoryType.INCOME) "inc" else "exp"
+    return "${typePrefix}_${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}"
+}
+
 data class CategoryBudgetTrackingItem(
     val category: Category,
     val spentAmount: Double,
@@ -200,15 +220,15 @@ data class CategoryBudgetTrackingItem(
     val percentageShare: Double = 0.0,
     val lastAdjustment: BudgetAdjustment? = null
 ) {
-    val hasBudget: Boolean get() = budgetLimit > 0 && isEnabled
-    val progressRatio: Float get() = if (budgetLimit > 0) (spentAmount / budgetLimit).toFloat() else 0f
-    val percentageInt: Int get() = if (budgetLimit > 0) ((spentAmount / budgetLimit) * 100).roundToInt() else 0
-    val isOverBudget: Boolean get() = hasBudget && spentAmount > budgetLimit
-    val diffAmount: Double get() = kotlin.math.abs(budgetLimit - spentAmount)
-    val remainingAmount: Double get() = if (hasBudget && spentAmount < budgetLimit) (budgetLimit - spentAmount) else 0.0
-    val overBudgetAmount: Double get() = if (hasBudget && spentAmount > budgetLimit) (spentAmount - budgetLimit) else 0.0
-    val deltaSpent: Double get() = spentAmount - spentBaseAmount
-    val deltaPercent: Double get() = if (spentBaseAmount > 0.0) ((spentAmount - spentBaseAmount) / spentBaseAmount) * 100.0 else 0.0
+    val hasBudget: Boolean get() = budgetLimit.isFinite() && budgetLimit > 0 && isEnabled
+    val progressRatio: Float get() = if (budgetLimit.isFinite() && budgetLimit > 0 && spentAmount.isFinite()) (spentAmount / budgetLimit).toFloat().let { if (it.isFinite()) it else 0f } else 0f
+    val percentageInt: Int get() = spentAmount.safePercentInt(budgetLimit)
+    val isOverBudget: Boolean get() = hasBudget && spentAmount.finiteOrZero() > budgetLimit
+    val diffAmount: Double get() = kotlin.math.abs(budgetLimit.finiteOrZero() - spentAmount.finiteOrZero())
+    val remainingAmount: Double get() = if (hasBudget && spentAmount.finiteOrZero() < budgetLimit) (budgetLimit - spentAmount.finiteOrZero()) else 0.0
+    val overBudgetAmount: Double get() = if (hasBudget && spentAmount.finiteOrZero() > budgetLimit) (spentAmount.finiteOrZero() - budgetLimit) else 0.0
+    val deltaSpent: Double get() = spentAmount.finiteOrZero() - spentBaseAmount.finiteOrZero()
+    val deltaPercent: Double get() = if (spentBaseAmount.isFinite() && spentBaseAmount > 0.0 && spentAmount.isFinite()) ((spentAmount - spentBaseAmount) / spentBaseAmount) * 100.0 else 0.0
 }
 
 data class CategoryGroupBudgetTracking(
@@ -218,17 +238,17 @@ data class CategoryGroupBudgetTracking(
     val items: List<CategoryBudgetTrackingItem>,
     val percentageShare: Double = 0.0
 ) {
-    val totalSpent: Double get() = items.sumOf { it.spentAmount }
-    val totalSpentBase: Double get() = items.sumOf { it.spentBaseAmount }
-    val totalBudget: Double get() = items.filter { it.hasBudget }.sumOf { it.budgetLimit }
-    val totalBudgetedSpent: Double get() = items.filter { it.hasBudget }.sumOf { it.spentAmount }
+    val totalSpent: Double get() = items.sumOf { it.spentAmount.finiteOrZero() }
+    val totalSpentBase: Double get() = items.sumOf { it.spentBaseAmount.finiteOrZero() }
+    val totalBudget: Double get() = items.filter { it.hasBudget }.sumOf { it.budgetLimit.finiteOrZero() }
+    val totalBudgetedSpent: Double get() = items.filter { it.hasBudget }.sumOf { it.spentAmount.finiteOrZero() }
     val hasBudget: Boolean get() = totalBudget > 0
-    val progressRatio: Float get() = if (totalBudget > 0) (totalBudgetedSpent / totalBudget).toFloat() else 0f
-    val percentageInt: Int get() = if (totalBudget > 0) ((totalBudgetedSpent / totalBudget) * 100).roundToInt() else 0
+    val progressRatio: Float get() = if (totalBudget > 0) (totalBudgetedSpent / totalBudget).toFloat().let { if (it.isFinite()) it else 0f } else 0f
+    val percentageInt: Int get() = totalBudgetedSpent.safePercentInt(totalBudget)
     val isOverBudget: Boolean get() = hasBudget && totalBudgetedSpent > totalBudget
     val diffAmount: Double get() = kotlin.math.abs(totalBudget - totalBudgetedSpent)
-    val remainingAmount: Double get() = items.sumOf { it.remainingAmount }
-    val overBudgetAmount: Double get() = items.sumOf { it.overBudgetAmount }
+    val remainingAmount: Double get() = items.sumOf { it.remainingAmount.finiteOrZero() }
+    val overBudgetAmount: Double get() = items.sumOf { it.overBudgetAmount.finiteOrZero() }
     val deltaSpent: Double get() = totalSpent - totalSpentBase
     val deltaPercent: Double get() = if (totalSpentBase > 0.0) ((totalSpent - totalSpentBase) / totalSpentBase) * 100.0 else 0.0
 }
@@ -279,12 +299,13 @@ fun BudgetTrackingScreen(
     var selectedCategoryForDetail by remember { mutableStateOf<CategoryBudgetTrackingItem?>(null) }
     var categoryForSetBudget by remember { mutableStateOf<CategoryBudgetTrackingItem?>(null) }
     var categoryForAdjustBudget by remember { mutableStateOf<CategoryBudgetTrackingItem?>(null) }
-    var activeTabMode by remember { mutableStateOf(tabFilterPrefs.budgetTrackingActiveTab) } // "EXPENSE" or "INCOME"
+    var activeTabMode by remember { mutableStateOf(normalizeBudgetTabMode(tabFilterPrefs.budgetTrackingActiveTab)) } // "EXPENSE", "INCOME", or "ALL"
+    val normalizedTabMode = normalizeBudgetTabMode(activeTabMode)
 
-    LaunchedEffect(filterState, searchQuery, activeTabMode) {
+    LaunchedEffect(filterState, searchQuery, normalizedTabMode) {
         tabFilterPrefs.budgetTrackingFilterState = filterState
         tabFilterPrefs.budgetTrackingSearchQuery = searchQuery
-        tabFilterPrefs.budgetTrackingActiveTab = activeTabMode
+        tabFilterPrefs.budgetTrackingActiveTab = normalizedTabMode
     }
 
     val budgetAdjustments by viewModel.budgetAdjustments.collectAsStateWithLifecycle()
@@ -351,11 +372,12 @@ fun BudgetTrackingScreen(
                     (tx.subCategoryId != null && filterState.selectedCategoryIds.contains(tx.subCategoryId))
             val matchesLabels = filterState.selectedLabels.isEmpty() ||
                     filterState.selectedLabels.any { tx.note.contains(it, ignoreCase = true) }
-            val matchesZero = !filterState.excludeZeroAmounts || Math.abs(tx.amount) > 0.0
-            val minAmt = filterState.minAmount
-            val maxAmt = filterState.maxAmount
-            val matchesMin = minAmt == null || Math.abs(tx.amount) >= minAmt
-            val matchesMax = maxAmt == null || Math.abs(tx.amount) <= maxAmt
+            val amt = tx.amount.finiteOrZero()
+            val matchesZero = !filterState.excludeZeroAmounts || Math.abs(amt) > 0.0
+            val minAmt = filterState.minAmount?.takeIf { it.isFinite() }
+            val maxAmt = filterState.maxAmount?.takeIf { it.isFinite() }
+            val matchesMin = minAmt == null || Math.abs(amt) >= minAmt
+            val matchesMax = maxAmt == null || Math.abs(amt) <= maxAmt
             inTime && matchesAcc && matchesStatus && matchesCat && matchesLabels && matchesZero && matchesMin && matchesMax
         }
     }
@@ -377,11 +399,12 @@ fun BudgetTrackingScreen(
                         (tx.subCategoryId != null && filterState.selectedCategoryIds.contains(tx.subCategoryId))
                 val matchesLabels = filterState.selectedLabels.isEmpty() ||
                         filterState.selectedLabels.any { tx.note.contains(it, ignoreCase = true) }
-                val matchesZero = !filterState.excludeZeroAmounts || Math.abs(tx.amount) > 0.0
-                val minAmt = filterState.minAmount
-                val maxAmt = filterState.maxAmount
-                val matchesMin = minAmt == null || Math.abs(tx.amount) >= minAmt
-                val matchesMax = maxAmt == null || Math.abs(tx.amount) <= maxAmt
+                val amt = tx.amount.finiteOrZero()
+                val matchesZero = !filterState.excludeZeroAmounts || Math.abs(amt) > 0.0
+                val minAmt = filterState.minAmount?.takeIf { it.isFinite() }
+                val maxAmt = filterState.maxAmount?.takeIf { it.isFinite() }
+                val matchesMin = minAmt == null || Math.abs(amt) >= minAmt
+                val matchesMax = maxAmt == null || Math.abs(amt) <= maxAmt
                 inTime && matchesAcc && matchesStatus && matchesCat && matchesLabels && matchesZero && matchesMin && matchesMax
             }
         }
@@ -406,8 +429,8 @@ fun BudgetTrackingScreen(
                 val cal = Calendar.getInstance()
                 cal.set(Calendar.YEAR, selectedYear)
                 cal.set(Calendar.MONTH, selectedMonth - 1)
-                val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                (currentDay.toFloat() / maxDays.toFloat()).coerceIn(0.01f, 0.99f)
+                val maxDays = cal.getActualMaximum(Calendar.DAY_OF_MONTH).coerceAtLeast(1)
+                (currentDay.toFloat() / maxDays.toFloat()).finiteIn(0.01f, 0.99f)
             }
         }
     }
@@ -536,12 +559,12 @@ fun BudgetTrackingScreen(
                     val baseTxs = baseMonthTransactions.filter {
                         it.transaction.categoryId == cat.id || it.transaction.subCategoryId == cat.id
                     }
-                    val spent = catTxs.sumOf { it.transaction.amount }
-                    val spentBase = baseTxs.sumOf { it.transaction.amount }
+                    val spent = catTxs.sumOf { it.transaction.amount.finiteOrZero() }
+                    val spentBase = baseTxs.sumOf { it.transaction.amount.finiteOrZero() }
                     val budgetEntry = budgetMap["${itemTypeKey}_${cat.id}"]
-                    val budgetLimit = budgetEntry?.budgetedAmount ?: cat.budgetLimit
-                    val prevAmount = budgetEntry?.previousAmount ?: 0.0
-                    val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount > 0) budgetEntry.budgetedAmount else cat.budgetLimit)
+                    val budgetLimit = (budgetEntry?.budgetedAmount ?: cat.budgetLimit).finiteOrZero()
+                    val prevAmount = (budgetEntry?.previousAmount ?: 0.0).finiteOrZero()
+                    val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount.finiteOrZero() > 0) budgetEntry.budgetedAmount.finiteOrZero() else cat.budgetLimit.finiteOrZero())
                     val isAdjusted = prevAmount > 0.0 && prevAmount != budgetLimit
                     val isEnabled = budgetEntry?.isEnabled ?: true
                     val lastAdj = adjustmentsMap["${itemTypeKey}_${cat.id}"]?.firstOrNull()
@@ -600,12 +623,12 @@ fun BudgetTrackingScreen(
                 val baseTxs = baseMonthTransactions.filter {
                     it.transaction.categoryId == parent.id || it.transaction.subCategoryId == parent.id
                 }
-                val spent = catTxs.sumOf { it.transaction.amount }
-                val spentBase = baseTxs.sumOf { it.transaction.amount }
+                val spent = catTxs.sumOf { it.transaction.amount.finiteOrZero() }
+                val spentBase = baseTxs.sumOf { it.transaction.amount.finiteOrZero() }
                 val budgetEntry = budgetMap["${itemTypeKey}_${parent.id}"]
-                val budgetLimit = budgetEntry?.budgetedAmount ?: parent.budgetLimit
-                val prevAmount = budgetEntry?.previousAmount ?: 0.0
-                val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount > 0) budgetEntry.budgetedAmount else parent.budgetLimit)
+                val budgetLimit = (budgetEntry?.budgetedAmount ?: parent.budgetLimit).finiteOrZero()
+                val prevAmount = (budgetEntry?.previousAmount ?: 0.0).finiteOrZero()
+                val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount.finiteOrZero() > 0) budgetEntry.budgetedAmount.finiteOrZero() else parent.budgetLimit.finiteOrZero())
                 val isAdjusted = prevAmount > 0.0 && prevAmount != budgetLimit
                 val isEnabled = budgetEntry?.isEnabled ?: true
                 val lastAdj = adjustmentsMap["${itemTypeKey}_${parent.id}"]?.firstOrNull()
@@ -661,12 +684,12 @@ fun BudgetTrackingScreen(
                 val baseTxs = baseMonthTransactions.filter {
                     it.transaction.categoryId == cat.id || it.transaction.subCategoryId == cat.id
                 }
-                val spent = catTxs.sumOf { it.transaction.amount }
-                val spentBase = baseTxs.sumOf { it.transaction.amount }
+                val spent = catTxs.sumOf { it.transaction.amount.finiteOrZero() }
+                val spentBase = baseTxs.sumOf { it.transaction.amount.finiteOrZero() }
                 val budgetEntry = budgetMap["${itemTypeKey}_${cat.id}"]
-                val budgetLimit = budgetEntry?.budgetedAmount ?: cat.budgetLimit
-                val prevAmount = budgetEntry?.previousAmount ?: 0.0
-                val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount > 0) budgetEntry.budgetedAmount else cat.budgetLimit)
+                val budgetLimit = (budgetEntry?.budgetedAmount ?: cat.budgetLimit).finiteOrZero()
+                val prevAmount = (budgetEntry?.previousAmount ?: 0.0).finiteOrZero()
+                val originalBudget = if (prevAmount > 0.0) prevAmount else (if (budgetEntry != null && budgetEntry.budgetedAmount.finiteOrZero() > 0) budgetEntry.budgetedAmount.finiteOrZero() else cat.budgetLimit.finiteOrZero())
                 val isAdjusted = prevAmount > 0.0 && prevAmount != budgetLimit
                 val isEnabled = budgetEntry?.isEnabled ?: true
                 val lastAdj = adjustmentsMap["${itemTypeKey}_${cat.id}"]?.firstOrNull()
@@ -790,8 +813,8 @@ fun BudgetTrackingScreen(
         computeCategoryGroupsForType(CategoryType.INCOME, "INCOME")
     }
 
-    val categoryGroups = remember(activeTabMode, expenseGroups, incomeGroups) {
-        when (activeTabMode) {
+    val categoryGroups = remember(normalizedTabMode, expenseGroups, incomeGroups) {
+        when (normalizedTabMode) {
             "EXPENSE" -> expenseGroups
             "INCOME" -> incomeGroups
             else -> expenseGroups + incomeGroups
@@ -800,7 +823,7 @@ fun BudgetTrackingScreen(
 
     // Overall Totals
     val totalFlowSpent = remember(categoryGroups) {
-        categoryGroups.sumOf { it.totalSpent }
+        categoryGroups.sumOf { it.totalSpent.finiteOrZero() }
     }
 
     val flatCategories = remember(
@@ -815,28 +838,28 @@ fun BudgetTrackingScreen(
             emptyList()
         } else {
             val flattened = categoryGroups.flatMap { it.items }.map { item ->
-                val flatShare = if (totalFlowSpent > 0) (item.spentAmount / totalFlowSpent) * 100.0 else 0.0
-                item.copy(percentageShare = flatShare.coerceAtLeast(0.0))
+                val flatShare = if (totalFlowSpent > 0) (item.spentAmount.finiteOrZero() / totalFlowSpent) * 100.0 else 0.0
+                item.copy(percentageShare = flatShare.finiteOrZero().coerceAtLeast(0.0))
             }
             sortBudgetItems(flattened, activeBudgetView, activeSortMode)
         }
     }
     val totalFlowSpentBase = remember(categoryGroups) {
-        categoryGroups.sumOf { it.totalSpentBase }
+        categoryGroups.sumOf { it.totalSpentBase.finiteOrZero() }
     }
     val totalFlowBudget = remember(categoryGroups) {
-        categoryGroups.sumOf { it.totalBudget }
+        categoryGroups.sumOf { it.totalBudget.finiteOrZero() }
     }
     val totalFlowRemaining = remember(categoryGroups) {
-        categoryGroups.sumOf { it.remainingAmount }
+        categoryGroups.sumOf { it.remainingAmount.finiteOrZero() }
     }
     val overallPercentage = remember(totalFlowSpent, totalFlowBudget) {
-        if (totalFlowBudget > 0) ((totalFlowSpent / totalFlowBudget) * 100).roundToInt() else 0
+        totalFlowSpent.safePercentInt(totalFlowBudget)
     }
     val isOverallOver = totalFlowBudget > 0 && totalFlowSpent > totalFlowBudget
     val overallDiff = kotlin.math.abs(totalFlowBudget - totalFlowSpent)
     val overallDeltaSpent = totalFlowSpent - totalFlowSpentBase
-    val overallDeltaPercent = if (totalFlowSpentBase > 0.0) ((overallDeltaSpent / totalFlowSpentBase) * 100.0) else 0.0
+    val overallDeltaPercent = if (totalFlowSpentBase > 0.0) ((overallDeltaSpent / totalFlowSpentBase) * 100.0).finiteOrZero() else 0.0
 
     val allGroupsExpanded by remember(categoryGroups, filterState.showOnlyGroups) {
         derivedStateOf {
@@ -844,8 +867,7 @@ fun BudgetTrackingScreen(
                 false
             } else {
                 categoryGroups.isNotEmpty() && categoryGroups.all { group ->
-                    val groupKey = "${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}"
-                    expandedGroups[groupKey] ?: true
+                    expandedGroups[groupStateKey(group)] ?: true
                 }
             }
         }
@@ -1603,7 +1625,7 @@ fun BudgetTrackingScreen(
                             }
                         }
                     }
-                } else if (activeTabMode == "ALL" && !filterState.showOnlyCategoriesWithoutGroups) {
+                } else if (normalizedTabMode == "ALL" && !filterState.showOnlyCategoriesWithoutGroups) {
                     // ALL MODE: Section 1: EXPENSES first
                     if (expenseGroups.isNotEmpty()) {
                         item(key = "section_header_expenses") {
@@ -1645,11 +1667,11 @@ fun BudgetTrackingScreen(
                                 }
                             }
                         }
-                        items(
+                        itemsIndexed(
                             items = expenseGroups,
-                            key = { "exp_${it.parentCategory?.id ?: "others"}_${it.groupNameEn}_${it.groupNameBn}" }
-                        ) { group ->
-                            val groupKey = "exp_${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}"
+                            key = { index, group -> "exp_${index}_${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}" }
+                        ) { _, group ->
+                            val groupKey = groupStateKey(group)
                             val isExpanded = if (filterState.showOnlyGroups) {
                                 expandedGroups[groupKey] ?: false
                             } else {
@@ -1719,11 +1741,11 @@ fun BudgetTrackingScreen(
                                 }
                             }
                         }
-                        items(
+                        itemsIndexed(
                             items = incomeGroups,
-                            key = { "inc_${it.parentCategory?.id ?: "others"}_${it.groupNameEn}_${it.groupNameBn}" }
-                        ) { group ->
-                            val groupKey = "inc_${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}"
+                            key = { index, group -> "inc_${index}_${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}" }
+                        ) { _, group ->
+                            val groupKey = groupStateKey(group)
                             val isExpanded = if (filterState.showOnlyGroups) {
                                 expandedGroups[groupKey] ?: false
                             } else {
@@ -1747,10 +1769,10 @@ fun BudgetTrackingScreen(
                     }
                 } else {
                     if (filterState.showOnlyCategoriesWithoutGroups) {
-                        items(
+                        itemsIndexed(
                             items = flatCategories,
-                            key = { "${it.category.id}_${it.category.nameEn}" }
-                        ) { item ->
+                            key = { index, item -> "flat_${index}_${item.category.id}_${item.category.nameEn}" }
+                        ) { _, item ->
                             CategoryRow(
                                 item = item,
                                 groupNameEn = "",
@@ -1764,11 +1786,11 @@ fun BudgetTrackingScreen(
                             )
                         }
                     } else {
-                        items(
+                        itemsIndexed(
                             items = categoryGroups,
-                            key = { "${it.parentCategory?.id ?: "others"}_${it.groupNameEn}_${it.groupNameBn}" }
-                        ) { group ->
-                            val groupKey = "${group.parentCategory?.id ?: "others"}_${group.groupNameEn}_${group.groupNameBn}"
+                            key = { index, group -> "${groupStateKey(group)}_${index}" }
+                        ) { _, group ->
+                            val groupKey = groupStateKey(group)
                             val isExpanded = if (filterState.showOnlyGroups) {
                                 expandedGroups[groupKey] ?: false
                             } else {
@@ -1872,7 +1894,7 @@ fun BudgetTrackingScreen(
                             horizontalArrangement = Arrangement.End,
                             modifier = Modifier.clickable {
                                 isSpeedDialExpanded = false
-                                val defaultType = if (activeTabMode == "INCOME") CategoryType.INCOME else CategoryType.EXPENSE
+                                val defaultType = if (normalizedTabMode == "INCOME") CategoryType.INCOME else CategoryType.EXPENSE
                                 val defaultCat = allCategories.firstOrNull { it.type == defaultType && it.parentId != null }
                                 if (defaultCat != null) onAddTransactionWithCategory(defaultCat)
                                 else onNavigateToBudgetMaker()
@@ -1889,19 +1911,19 @@ fun BudgetTrackingScreen(
                                     text = if (languageMode == LanguageMode.BANGLA) "নতুন লেনদেন" else "Add Transaction",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (activeTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
+                                    color = if (normalizedTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                             FloatingActionButton(
                                 onClick = {
                                     isSpeedDialExpanded = false
-                                    val defaultType = if (activeTabMode == "INCOME") CategoryType.INCOME else CategoryType.EXPENSE
+                                    val defaultType = if (normalizedTabMode == "INCOME") CategoryType.INCOME else CategoryType.EXPENSE
                                     val defaultCat = allCategories.firstOrNull { it.type == defaultType && it.parentId != null }
                                     if (defaultCat != null) onAddTransactionWithCategory(defaultCat)
                                     else onNavigateToBudgetMaker()
                                 },
-                                containerColor = if (activeTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
+                                containerColor = if (normalizedTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
                                 contentColor = Color.White,
                                 shape = CircleShape,
                                 modifier = Modifier
@@ -1925,7 +1947,7 @@ fun BudgetTrackingScreen(
                 )
                 FloatingActionButton(
                     onClick = { isSpeedDialExpanded = !isSpeedDialExpanded },
-                    containerColor = if (activeTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
+                    containerColor = if (normalizedTabMode == "EXPENSE") Color(0xFF2563EB) else SolidIncome,
                     contentColor = Color.White,
                     shape = CircleShape,
                     modifier = Modifier
@@ -1959,7 +1981,7 @@ fun BudgetTrackingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     // 1. Expense Button
-                    val isExpense = activeTabMode == "EXPENSE"
+                    val isExpense = normalizedTabMode == "EXPENSE"
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isExpense) CrimsonPink.copy(alpha = 0.16f) else Color.Transparent,
@@ -1995,7 +2017,7 @@ fun BudgetTrackingScreen(
                     }
 
                     // 2. All Button (in between Expense and Income)
-                    val isAll = activeTabMode == "ALL"
+                    val isAll = normalizedTabMode == "ALL"
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isAll) BrandBlueLight.copy(alpha = 0.16f) else Color.Transparent,
@@ -2031,7 +2053,7 @@ fun BudgetTrackingScreen(
                     }
 
                     // 3. Income Button
-                    val isIncome = activeTabMode == "INCOME"
+                    val isIncome = normalizedTabMode == "INCOME"
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = if (isIncome) SolidIncome.copy(alpha = 0.16f) else Color.Transparent,
@@ -3397,7 +3419,7 @@ private fun CategoryRow(
             if (item.hasBudget) {
                 Spacer(modifier = Modifier.height(5.dp))
 
-                val clampedProgress = item.progressRatio.coerceIn(0f, 1f)
+                val clampedProgress = item.progressRatio.finiteIn(0f, 1f)
                 val barFillColor = when {
                     item.isOverBudget -> AlertRed
                     item.progressRatio >= 0.85f -> Color(0xFFF59E0B)
@@ -3440,7 +3462,7 @@ private fun BudgetHeroProgressBarWithTodayMarker(
     val barColor = if (isOverBudget) CrimsonPink else MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
     val markerColor = MaterialTheme.colorScheme.primary
-    val clampedProgress = progressRatio.coerceIn(0f, 1f)
+    val clampedProgress = progressRatio.finiteIn(0f, 1f)
 
     Column(modifier = modifier.fillMaxWidth()) {
         // TODAY text & vertical tick line positioned directly above the progress bar
@@ -3450,7 +3472,7 @@ private fun BudgetHeroProgressBarWithTodayMarker(
                 .height(17.dp)
         ) {
             val totalWidth = maxWidth
-            val markerFraction = todayPaceRatio.coerceIn(0.04f, 0.96f)
+            val markerFraction = todayPaceRatio.finiteIn(0.04f, 0.96f)
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -3509,7 +3531,7 @@ private fun BudgetProgressBarWithTodayMarker(
     barHeight: androidx.compose.ui.unit.Dp = 6.dp
 ) {
     val barColor = if (isOverBudget) CrimsonPink else SoftCyan
-    val clampedProgress = progressRatio.coerceIn(0f, 1f)
+    val clampedProgress = progressRatio.finiteIn(0f, 1f)
 
     Column(modifier = modifier) {
         // Track and Progress Fill
@@ -3539,7 +3561,7 @@ private fun BudgetProgressBarWithTodayMarker(
                 .height(18.dp)
         ) {
             val totalWidth = maxWidth
-            val markerFraction = todayPaceRatio.coerceIn(0.02f, 0.90f)
+            val markerFraction = todayPaceRatio.finiteIn(0.02f, 0.90f)
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -3765,7 +3787,10 @@ private fun CategoryTransactionsDetailDialog(
                             .height(180.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(item.transactions) { txDetails ->
+                        itemsIndexed(
+                            items = item.transactions,
+                            key = { index, txDetails -> "tx_${index}_${txDetails.transaction.id}" }
+                        ) { _, txDetails ->
                             val tx = txDetails.transaction
                             val dateStr = com.example.util.DateUtils.formatDate(tx.dateEpochMs, languageMode)
 
@@ -4842,10 +4867,11 @@ private fun CategoryAdjustBudgetDialog(
  * Clean numeric formatting helper for dialog inputs
  */
 private fun formatCleanNumber(value: Double): String {
-    return if (value % 1.0 == 0.0) {
-        value.toLong().toString()
+    val safe = value.finiteOrZero()
+    return if (safe % 1.0 == 0.0) {
+        safe.toLong().toString()
     } else {
-        String.format(java.util.Locale.US, "%.2f", value)
+        String.format(java.util.Locale.US, "%.2f", safe)
     }
 }
 

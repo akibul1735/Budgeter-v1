@@ -84,8 +84,8 @@ data class SavingsGoalWithDetails(
         get() = totalDeficit > 0.001
 
     val progressPercent: Float
-        get() = if (goal.targetAmount > 0) {
-            ((effectiveSaved / goal.targetAmount) * 100.0).coerceIn(0.0, 100.0).toFloat()
+        get() = if (goal.targetAmount.isFinite() && goal.targetAmount > 0 && effectiveSaved.isFinite()) {
+            ((effectiveSaved / goal.targetAmount) * 100.0).takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)?.toFloat() ?: 0f
         } else 0f
 
     val remainingAmount: Double

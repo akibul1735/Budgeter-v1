@@ -438,7 +438,7 @@ fun MainAppContainer(
 
     val headerScrollState = rememberHeaderScrollState()
 
-    val visibleTabs = tabConfig.visibleTabs
+    val visibleTabs = remember(tabConfig.visibleTabs) { tabConfig.visibleTabs.distinct() }
     val isTabInVisibleTabs = visibleTabs.any { it.toAppView() == currentView }
     val currentTabIndex = visibleTabs.indexOfFirst { it.toAppView() == currentView }
 
@@ -447,46 +447,63 @@ fun MainAppContainer(
         pageCount = { visibleTabs.size }
     )
 
+    var programmaticTargetPage by remember { mutableStateOf<Int?>(null) }
+
     // Immediate active view for navigation bar during swipe gesture
-    val activeNavView = if (isTabInVisibleTabs && pagerState.currentPage in visibleTabs.indices) {
-        visibleTabs[pagerState.currentPage].toAppView()
-    } else {
-        currentView
+    val activeNavView = when {
+        !isTabInVisibleTabs || visibleTabs.isEmpty() -> currentView
+        programmaticTargetPage != null -> currentView
+        pagerState.currentPage in visibleTabs.indices -> visibleTabs[pagerState.currentPage].toAppView()
+        else -> currentView
     }
 
-    // Sync currentView when user swipes left/right between tabs (only when actively viewing visible tabs)
-    LaunchedEffect(pagerState, isTabInVisibleTabs) {
-        if (!isTabInVisibleTabs) return@LaunchedEffect
-        snapshotFlow { pagerState.currentPage }.collect { page ->
-            if (isTabInVisibleTabs && page in visibleTabs.indices) {
-                val swipedTab = visibleTabs.getOrNull(page) ?: return@collect
-                val swipedView = swipedTab.toAppView()
-                if (swipedView != AppView.BUDGET) {
-                    navigatedFromAccountsToBudgetViaDrawer = false
+    // Sync currentView when user swipes left/right between tabs (only when settled and not in a programmatic scroll)
+    LaunchedEffect(pagerState, isTabInVisibleTabs, visibleTabs) {
+        if (!isTabInVisibleTabs || visibleTabs.isEmpty()) return@LaunchedEffect
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            val target = programmaticTargetPage
+            if (target != null) {
+                if (page == target) {
+                    programmaticTargetPage = null
                 }
-                if (currentView != swipedView) {
-                    headerScrollState.show()
-                    currentView = swipedView
-                    if (swipedView == AppView.DASHBOARD) {
-                        viewHistory.clear()
-                        viewHistory.add(AppView.DASHBOARD)
-                    } else if (viewHistory.lastOrNull() != swipedView) {
-                        viewHistory.add(swipedView)
-                    }
+                return@collect
+            }
+            val swipedTab = visibleTabs.getOrNull(page) ?: return@collect
+            val swipedView = swipedTab.toAppView()
+            if (swipedView != AppView.BUDGET) {
+                navigatedFromAccountsToBudgetViaDrawer = false
+            }
+            if (currentView != swipedView) {
+                headerScrollState.show()
+                currentView = swipedView
+                if (swipedView == AppView.DASHBOARD) {
+                    viewHistory.clear()
+                    viewHistory.add(AppView.DASHBOARD)
+                } else if (viewHistory.lastOrNull() != swipedView) {
+                    viewHistory.add(swipedView)
                 }
             }
         }
     }
 
-    // Sync pager when currentView changes programmatically from drawer, back, or tab config change
+    // Sync pager when currentView changes programmatically from tab tap, drawer, back, or tab config change
     LaunchedEffect(currentView, visibleTabs) {
         val targetIndex = visibleTabs.indexOfFirst { it.toAppView() == currentView }
-        if (targetIndex >= 0 && pagerState.currentPage != targetIndex && !pagerState.isScrollInProgress) {
+        if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
+            programmaticTargetPage = targetIndex
             headerScrollState.show()
-            pagerState.animateScrollToPage(
-                page = targetIndex,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
+            try {
+                pagerState.animateScrollToPage(
+                    page = targetIndex,
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                )
+            } finally {
+                if (programmaticTargetPage == targetIndex) {
+                    programmaticTargetPage = null
+                }
+            }
+        } else if (targetIndex >= 0 && programmaticTargetPage == targetIndex) {
+            programmaticTargetPage = null
         }
     }
 
@@ -497,7 +514,6 @@ fun MainAppContainer(
             navigatedFromAccountsToBudgetViaDrawer = false
         }
         if (currentView != targetView) {
-            val tabIndex = visibleTabs.indexOfFirst { it.toAppView() == targetView }
             if (targetView == AppView.DASHBOARD) {
                 viewHistory.clear()
                 viewHistory.add(AppView.DASHBOARD)
@@ -505,12 +521,21 @@ fun MainAppContainer(
                 viewHistory.add(targetView)
             }
             currentView = targetView
+        } else {
+            val tabIndex = visibleTabs.indexOfFirst { it.toAppView() == targetView }
             if (tabIndex >= 0 && pagerState.currentPage != tabIndex) {
+                programmaticTargetPage = tabIndex
                 scope.launch {
-                    pagerState.animateScrollToPage(
-                        page = tabIndex,
-                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                    )
+                    try {
+                        pagerState.animateScrollToPage(
+                            page = tabIndex,
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                        )
+                    } finally {
+                        if (programmaticTargetPage == tabIndex) {
+                            programmaticTargetPage = null
+                        }
+                    }
                 }
             }
         }
@@ -633,7 +658,7 @@ fun MainAppContainer(
                                 if (tabConfig.position == TabPosition.TOP && !isSubView) {
                                     AutoHidingHeaderContainer(headerScrollState = headerScrollState) {
                                         TopNavigationBarRow(
-                                            visibleTabs = tabConfig.visibleTabs,
+                                            visibleTabs = visibleTabs,
                                             currentView = activeNavView,
                                             languageMode = languageMode,
                                             onSelectTab = { tab -> selectView(tab.toAppView()) }
@@ -646,7 +671,7 @@ fun MainAppContainer(
                                 if (tabConfig.position == TabPosition.BOTTOM && !isSubView) {
                                     AutoHidingBottomContainer(headerScrollState = headerScrollState) {
                                         BottomNavigationBarRow(
-                                            visibleTabs = tabConfig.visibleTabs,
+                                            visibleTabs = visibleTabs,
                                             currentView = activeNavView,
                                             languageMode = languageMode,
                                             onSelectTab = { tab -> selectView(tab.toAppView()) }
@@ -1021,7 +1046,7 @@ fun MainAppContainer(
                             },
                             modifier = Modifier.fillMaxHeight()
                         ) {
-                        tabConfig.visibleTabs.forEach { tab ->
+                        visibleTabs.forEach { tab ->
                             val view = tab.toAppView()
                             val isSelected = currentView == view
                             NavigationRailItem(
@@ -1605,7 +1630,9 @@ private fun TopNavigationBarRow(
     languageMode: LanguageMode,
     onSelectTab: (AppTab) -> Unit
 ) {
+    if (visibleTabs.isEmpty()) return
     val selectedIndex = visibleTabs.indexOfFirst { it.toAppView() == currentView }
+    val safeSelectedIndex = if (selectedIndex in visibleTabs.indices) selectedIndex else 0
 
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -1613,7 +1640,7 @@ private fun TopNavigationBarRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         ScrollableTabRow(
-            selectedTabIndex = if (selectedIndex >= 0) selectedIndex else 0,
+            selectedTabIndex = safeSelectedIndex,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.primary,
             edgePadding = 8.dp,
@@ -1621,9 +1648,9 @@ private fun TopNavigationBarRow(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             },
             indicator = { tabPositions ->
-                if (selectedIndex in tabPositions.indices) {
+                tabPositions.getOrNull(selectedIndex)?.let { pos ->
                     TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedIndex]),
+                        modifier = Modifier.tabIndicatorOffset(pos),
                         color = MaterialTheme.colorScheme.primary,
                         height = 3.dp
                     )
@@ -1666,6 +1693,7 @@ private fun BottomNavigationBarRow(
     languageMode: LanguageMode,
     onSelectTab: (AppTab) -> Unit
 ) {
+    if (visibleTabs.isEmpty()) return
     if (visibleTabs.size <= 5) {
         NavigationBar(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -1698,6 +1726,7 @@ private fun BottomNavigationBarRow(
         }
     } else {
         val selectedIndex = visibleTabs.indexOfFirst { it.toAppView() == currentView }
+        val safeSelectedIndex = if (selectedIndex in visibleTabs.indices) selectedIndex else 0
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 4.dp,
@@ -1706,7 +1735,7 @@ private fun BottomNavigationBarRow(
                 .navigationBarsPadding()
         ) {
             ScrollableTabRow(
-                selectedTabIndex = if (selectedIndex >= 0) selectedIndex else 0,
+                selectedTabIndex = safeSelectedIndex,
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.primary,
                 edgePadding = 8.dp,
@@ -1714,9 +1743,9 @@ private fun BottomNavigationBarRow(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 },
                 indicator = { tabPositions ->
-                    if (selectedIndex in tabPositions.indices) {
+                    tabPositions.getOrNull(selectedIndex)?.let { pos ->
                         TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedIndex]),
+                            modifier = Modifier.tabIndicatorOffset(pos),
                             color = MaterialTheme.colorScheme.primary,
                             height = 3.dp
                         )

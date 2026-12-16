@@ -718,10 +718,17 @@ class TabFilterPreferences private constructor(context: Context) {
             prefs.edit().putString(KEY_BUDGET_TRACKING_SEARCH, value).apply()
         }
 
-    var budgetTrackingActiveTab: String = prefs.getString(KEY_BUDGET_TRACKING_TAB, "ALL") ?: "ALL"
+    private fun normalizeBudgetTrackingTab(raw: String?): String = when (raw?.trim()?.uppercase()) {
+        "EXPENSE" -> "EXPENSE"
+        "INCOME" -> "INCOME"
+        else -> "ALL"
+    }
+
+    var budgetTrackingActiveTab: String = normalizeBudgetTrackingTab(prefs.getString(KEY_BUDGET_TRACKING_TAB, "ALL"))
         set(value) {
-            field = value
-            prefs.edit().putString(KEY_BUDGET_TRACKING_TAB, value).apply()
+            val normalized = normalizeBudgetTrackingTab(value)
+            field = normalized
+            prefs.edit().putString(KEY_BUDGET_TRACKING_TAB, normalized).apply()
         }
 
     var budgetTrackingFilterState: BudgetFilterState = loadBudgetTrackingFilter()
@@ -861,8 +868,8 @@ class TabFilterPreferences private constructor(context: Context) {
             val onlyActual = obj.optBoolean("onlyActual", false)
             val onlyBudgeted = obj.optBoolean("onlyBudgeted", false)
             val onlyOverBudget = obj.optBoolean("onlyOverBudget", false)
-            val minAmt = if (obj.has("minAmt")) obj.getDouble("minAmt") else null
-            val maxAmt = if (obj.has("maxAmt")) obj.getDouble("maxAmt") else null
+            val minAmt = if (obj.has("minAmt")) obj.optDouble("minAmt", Double.NaN).takeIf { it.isFinite() } else null
+            val maxAmt = if (obj.has("maxAmt")) obj.optDouble("maxAmt", Double.NaN).takeIf { it.isFinite() } else null
 
             BudgetFilterState(
                 datePreset = datePreset,
@@ -937,8 +944,8 @@ class TabFilterPreferences private constructor(context: Context) {
             obj.put("onlyActual", state.showOnlyActual)
             obj.put("onlyBudgeted", state.filterOnlyBudgeted)
             obj.put("onlyOverBudget", state.filterOnlyOverBudget)
-            state.minAmount?.let { obj.put("minAmt", it) }
-            state.maxAmount?.let { obj.put("maxAmt", it) }
+            state.minAmount?.takeIf { it.isFinite() }?.let { obj.put("minAmt", it) }
+            state.maxAmount?.takeIf { it.isFinite() }?.let { obj.put("maxAmt", it) }
 
             prefs.edit().putString(KEY_BUDGET_TRACKING_FILTER, obj.toString()).apply()
         } catch (_: Exception) {}

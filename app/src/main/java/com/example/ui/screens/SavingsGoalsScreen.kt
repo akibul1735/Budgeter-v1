@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -232,7 +233,7 @@ fun SavingsGoalsScreen(
                         )
                     }
                 } else {
-                    items(filteredGoals, key = { it.goal.id }) { goalItem ->
+                    itemsIndexed(filteredGoals, key = { index, goalItem -> "goal_${index}_${goalItem.goal.id}" }) { _, goalItem ->
                         SavingsGoalCard(
                             goalWithDetails = goalItem,
                             languageMode = languageMode,
@@ -515,8 +516,11 @@ private fun SavingsGoalsGraphView(
     goals: List<SavingsGoalWithDetails>,
     languageMode: LanguageMode
 ) {
+    val safeOverallTargetRatio = (summary.overallProgressPercent / 100f)
+        .let { if (it.isFinite()) it else 0f }
+        .coerceIn(0f, 1f)
     val animatedOverallProgress by animateFloatAsState(
-        targetValue = (summary.overallProgressPercent / 100f).coerceIn(0f, 1f),
+        targetValue = safeOverallTargetRatio,
         animationSpec = tween(durationMillis = 800),
         label = "overallProgressAnim"
     )
@@ -566,7 +570,7 @@ private fun SavingsGoalsGraphView(
                 size = Size(canvasWidth, canvasHeight)
             )
 
-            if (goals.isEmpty() || summary.totalTarget <= 0) {
+            if (goals.isEmpty() || !summary.totalTarget.isFinite() || summary.totalTarget <= 0) {
                 // Single overall progress bar if no specific goals
                 drawRect(
                     brush = Brush.horizontalGradient(
@@ -578,11 +582,16 @@ private fun SavingsGoalsGraphView(
             } else {
                 // Segmented contribution per active goal
                 var currentX = 0f
+                val denom = (if (summary.overallProgressPercent.isFinite() && summary.overallProgressPercent > 0f) summary.overallProgressPercent / 100f else 1f)
+                    .coerceAtLeast(0.001f)
                 goals.forEach { item ->
                     val goalSaved = item.effectiveSaved
-                    if (goalSaved > 0) {
-                        val segmentFraction = (goalSaved / summary.totalTarget).toFloat().coerceIn(0f, 1f)
-                        val segmentWidth = canvasWidth * segmentFraction * (animatedOverallProgress / (if (summary.overallProgressPercent > 0) summary.overallProgressPercent / 100f else 1f).coerceAtLeast(0.001f))
+                    if (goalSaved.isFinite() && goalSaved > 0) {
+                        val segmentFraction = (goalSaved / summary.totalTarget).toFloat()
+                            .let { if (it.isFinite()) it else 0f }
+                            .coerceIn(0f, 1f)
+                        val segmentWidth = (canvasWidth * segmentFraction * (animatedOverallProgress / denom))
+                            .let { if (it.isFinite() && it >= 0f) it else 0f }
                         
                         val segColor = try {
                             Color(android.graphics.Color.parseColor(item.goal.colorHex))
@@ -590,12 +599,14 @@ private fun SavingsGoalsGraphView(
                             primaryColor
                         }
 
-                        drawRect(
-                            color = segColor,
-                            topLeft = Offset(currentX, 0f),
-                            size = Size(segmentWidth, canvasHeight)
-                        )
-                        currentX += segmentWidth
+                        if (segmentWidth > 0f) {
+                            drawRect(
+                                color = segColor,
+                                topLeft = Offset(currentX, 0f),
+                                size = Size(segmentWidth, canvasHeight)
+                            )
+                            currentX += segmentWidth
+                        }
                     }
                 }
             }
@@ -607,7 +618,7 @@ private fun SavingsGoalsGraphView(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(top = 1.dp)
             ) {
-                items(goals.take(5)) { item ->
+                itemsIndexed(goals.take(5), key = { index, item -> "legend_${index}_${item.goal.id}" }) { _, item ->
                     val dotColor = try {
                         Color(android.graphics.Color.parseColor(item.goal.colorHex))
                     } catch (_: Exception) {
@@ -1022,7 +1033,7 @@ private fun SavingsGoalCard(
 
                 // Progress Bar
                 LinearProgressIndicator(
-                    progress = { (progress / 100f).coerceIn(0f, 1f) },
+                    progress = { (progress / 100f).let { if (it.isFinite()) it else 0f }.coerceIn(0f, 1f) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)

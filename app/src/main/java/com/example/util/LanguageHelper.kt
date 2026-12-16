@@ -43,8 +43,9 @@ object LanguageHelper {
         groupingStyle: NumberGroupingStyle,
         decimalPlaces: Int
     ): String {
-        val isNegative = value < 0
-        val absValue = Math.abs(value)
+        val safeValue = if (value.isFinite()) value else 0.0
+        val isNegative = safeValue < 0
+        val absValue = Math.abs(safeValue)
         val pattern = if (decimalPlaces > 0) "%.${decimalPlaces}f" else "%.0f"
         val rawStr = String.format(java.util.Locale.US, pattern, absValue)
         val dotIdx = rawStr.indexOf('.')
@@ -129,8 +130,9 @@ object LanguageHelper {
         val code = overrideCode ?: config.activeCode
         val displayMode = overrideDisplayMode ?: config.displayMode
 
-        val formattedNum = formatNumber(Math.abs(amount), mode)
-        val isNegative = amount < 0
+        val safeAmount = if (amount.isFinite()) amount else 0.0
+        val formattedNum = formatNumber(Math.abs(safeAmount), mode)
+        val isNegative = safeAmount < 0
         val sign = if (isNegative) "-" else ""
 
         val prefix = when (displayMode) {
@@ -154,16 +156,17 @@ object LanguageHelper {
             DecimalPrecision.ONE_DIGIT -> 1
             DecimalPrecision.TWO_DIGITS -> 2
         }
+        val safeAmount = if (amount.isFinite()) amount else 0.0
         val formatConfig = activeAmountFormatConfig
         val formattedNum = formatAmountNumber(
-            value = Math.abs(amount),
+            value = Math.abs(safeAmount),
             mode = mode,
             groupingSeparator = formatConfig.effectiveGroupingSeparator,
             decimalSeparator = formatConfig.effectiveDecimalSeparator,
             groupingStyle = formatConfig.effectiveGroupingStyle,
             decimalPlaces = decimalPlaces
         )
-        val isNegative = amount < 0
+        val isNegative = safeAmount < 0
         val sign = if (isNegative) "-" else ""
 
         if (!showCurrency) {

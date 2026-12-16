@@ -983,7 +983,7 @@ fun BalanceSheetScreen(
                             )
                         }
                     } else {
-                        itemsIndexed(balanceSheetData.assetGroups, key = { _, group -> "asset_${group.parentAccount.id}" }) { index, group ->
+                        itemsIndexed(balanceSheetData.assetGroups, key = { index, group -> "asset_${index}_${group.parentAccount.id}" }) { index, group ->
                             val isExpanded = expandedMap[group.parentAccount.id] ?: !showOnlyGroups
                             BalanceSheetGroupItem(
                                 group = group,
@@ -1039,7 +1039,7 @@ fun BalanceSheetScreen(
                             )
                         }
                     } else {
-                        itemsIndexed(balanceSheetData.liabilityGroups, key = { _, group -> "liability_${group.parentAccount.id}" }) { index, group ->
+                        itemsIndexed(balanceSheetData.liabilityGroups, key = { index, group -> "liability_${index}_${group.parentAccount.id}" }) { index, group ->
                             val isExpanded = expandedMap[group.parentAccount.id] ?: !showOnlyGroups
                             BalanceSheetGroupItem(
                                 group = group,

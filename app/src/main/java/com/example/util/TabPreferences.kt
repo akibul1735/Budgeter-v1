@@ -77,7 +77,7 @@ data class NavigationTabConfig(
     val enabledTabs: Set<AppTab> = AppTab.values().filter { it != AppTab.PAYMENT_SOURCE }.toSet()
 ) {
     val visibleTabs: List<AppTab>
-        get() = allTabsOrder.filter { enabledTabs.contains(it) }
+        get() = allTabsOrder.filter { enabledTabs.contains(it) }.distinct()
 
     fun isTabEnabled(tab: AppTab): Boolean = enabledTabs.contains(tab)
 }
@@ -117,6 +117,7 @@ class TabPreferences(context: Context) {
         val allTabsOrder = if (!orderStr.isNullOrBlank()) {
             val loaded = orderStr.split(",")
                 .mapNotNull { name -> try { AppTab.valueOf(name.trim()) } catch (_: Exception) { null } }
+                .distinct()
             val missing = AppTab.values().filter { !loaded.contains(it) }
             loaded + missing
         } else {
@@ -210,6 +211,10 @@ class TabPreferences(context: Context) {
             return instance ?: synchronized(this) {
                 instance ?: TabPreferences(context.applicationContext).also { instance = it }
             }
+        }
+
+        fun resetInstanceForTesting() {
+            instance = null
         }
     }
 }
