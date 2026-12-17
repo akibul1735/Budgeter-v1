@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Category
@@ -120,6 +121,7 @@ import com.example.ui.screens.settings.AboutSettingsPage
 import com.example.ui.screens.settings.AppearanceSettingsPage
 import com.example.ui.screens.settings.AppPermissionsSettingsPage
 import com.example.ui.screens.settings.CalendarSettingsPage
+import com.example.ui.screens.settings.CrashLogsSettingsPage
 import com.example.ui.screens.settings.CurrencySettingsPage
 import com.example.ui.screens.settings.DateSettingsPage
 import com.example.ui.screens.settings.FaqSettingsPage
@@ -130,6 +132,7 @@ import com.example.ui.screens.settings.SecuritySettingsPage
 import com.example.ui.screens.settings.SmartAutofillSettingsPage
 import com.example.ui.screens.settings.TransactionSetupSettingsPage
 import com.example.ui.viewmodel.BudgetViewModel
+import com.example.util.CrashLogger
 import com.example.util.SearchMatcher
 import com.example.util.CalendarDisplayMode
 import com.example.util.DateFormatOption
@@ -157,7 +160,8 @@ enum class SettingsSubPage {
     ICON_IMAGE_CACHE,
     ABOUT,
     FAQ,
-    PAYMENT_SOURCES
+    PAYMENT_SOURCES,
+    CRASH_LOGS
 }
 
 @Composable
@@ -216,6 +220,11 @@ fun SettingsScreen(
     val securityConfig by viewModel.securityConfig.collectAsStateWithLifecycle()
     val accounts by viewModel.allAccounts.collectAsStateWithLifecycle()
     val categories by viewModel.allCategories.collectAsStateWithLifecycle()
+    val crashLogCount by CrashLogger.logCount.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        CrashLogger.getLogs(context)
+    }
 
     // Handle back presses when inside sub-pages
     if (currentSubPage != SettingsSubPage.ROOT) {
@@ -517,6 +526,20 @@ fun SettingsScreen(
                 icon = Icons.Default.Security,
                 keywords = listOf("privacy", "গোপনীয়তা", "offline", "অফলাইন", "policy", "নিরাপদ", "data security", "প্রাইভেসি"),
                 onClick = { showPrivacyDialog = true }
+            ),
+            SettingsSearchItem(
+                id = "crash_logs",
+                title = if (languageMode == LanguageMode.BANGLA) "ক্র্যাশ ও এরর লগ" else "Crash & Error Logs",
+                subtitle = if (crashLogCount > 0) {
+                    if (languageMode == LanguageMode.BANGLA) "${crashLogCount}টি ক্র্যাশ লগ সংরক্ষিত" else "$crashLogCount crash log(s) recorded"
+                } else {
+                    if (languageMode == LanguageMode.BANGLA) "ফোর্স-ক্লোজ এরর ও স্ট্যাকট্রেস দেখুন" else "Inspect & copy captured force-close traces"
+                },
+                sectionName = if (languageMode == LanguageMode.BANGLA) "সহায়তা ও তথ্য" else "SUPPORT & ABOUT",
+                icon = Icons.Default.BugReport,
+                iconTint = if (crashLogCount > 0) errorColor else null,
+                keywords = listOf("crash", "log", "logs", "error", "bug", "force close", "stacktrace", "debug", "logger", "ক্র্যাশ", "লগ", "এরর", "ফোর্স ক্লোজ"),
+                onClick = { currentSubPage = SettingsSubPage.CRASH_LOGS }
             ),
             SettingsSearchItem(
                 id = "app_version",
@@ -950,7 +973,9 @@ fun SettingsScreen(
                 // Clean flat settings list categorized by sections
                 LazyColumn(
                     state = rootListState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("settings_list"),
                     contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
                 // =========================================================================
@@ -1242,10 +1267,25 @@ fun SettingsScreen(
                     )
                 }
 
+                item(key = "item_crash_logs") {
+                    ModernSettingsItemRow(
+                        title = if (languageMode == LanguageMode.BANGLA) "ক্র্যাশ ও এরর লগ" else "Crash & Error Logs",
+                        subtitle = if (crashLogCount > 0) {
+                            if (languageMode == LanguageMode.BANGLA) "${crashLogCount}টি ক্র্যাশ লগ সংরক্ষিত — দেখতে ট্যাপ করুন" else "$crashLogCount crash log(s) captured — tap to view & copy"
+                        } else {
+                            if (languageMode == LanguageMode.BANGLA) "ফোর্স-ক্লোজ সমস্যা শনাক্তকরণ ও স্ট্যাকট্রেস" else "View & share force-close diagnostics (0 recorded)"
+                        },
+                        icon = Icons.Default.BugReport,
+                        iconTint = if (crashLogCount > 0) MaterialTheme.colorScheme.error else null,
+                        modifier = Modifier.testTag("settings_crash_logs_item"),
+                        onClick = { currentSubPage = SettingsSubPage.CRASH_LOGS }
+                    )
+                }
+
                 item(key = "item_app_version") {
                     ModernSettingsItemRow(
                         title = if (languageMode == LanguageMode.BANGLA) "অ্যাপ সংস্করণ" else "App Version",
-                        subtitle = "v1.0.0 (Budgeter Release)",
+                        subtitle = "v${com.example.BuildConfig.VERSION_NAME} (Budgeter Release)",
                         icon = Icons.Default.Info,
                         onClick = { currentSubPage = SettingsSubPage.ABOUT }
                     )
@@ -1393,6 +1433,12 @@ fun SettingsScreen(
                             onBack = { currentSubPage = SettingsSubPage.ROOT }
                         )
                     }
+                    SettingsSubPage.CRASH_LOGS -> {
+                        CrashLogsSettingsPage(
+                            languageMode = languageMode,
+                            onBack = { currentSubPage = SettingsSubPage.ROOT }
+                        )
+                    }
                     SettingsSubPage.ROOT -> {}
                 }
             }
@@ -1410,6 +1456,7 @@ private fun ModernSettingsItemRow(
     icon: ImageVector,
     iconTint: Color? = null,
     searchQuery: String = "",
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val highlightColor = MaterialTheme.colorScheme.primary
@@ -1422,7 +1469,7 @@ private fun ModernSettingsItemRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 13.dp),

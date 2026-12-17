@@ -392,11 +392,13 @@ fun PaymentSourceScreen(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = SolidPrimary,
                 indicator = { tabPositions ->
-                    TabRowDefaults.SecondaryIndicator(
-                        modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
-                        color = SolidPrimary,
-                        height = 3.dp
-                    )
+                    tabPositions.getOrNull(selectedTab.ordinal)?.let { pos ->
+                        TabRowDefaults.SecondaryIndicator(
+                            modifier = Modifier.tabIndicatorOffset(pos),
+                            color = SolidPrimary,
+                            height = 3.dp
+                        )
+                    }
                 }
             ) {
                 Tab(

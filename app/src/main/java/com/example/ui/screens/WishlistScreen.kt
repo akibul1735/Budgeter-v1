@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -553,10 +554,12 @@ fun WishlistScreen(
                         containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.primary,
                         indicator = { tabPositions ->
-                            TabRowDefaults.SecondaryIndicator(
-                                Modifier.tabIndicatorOffset(tabPositions[selectedTab.ordinal]),
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            tabPositions.getOrNull(selectedTab.ordinal)?.let { pos ->
+                                TabRowDefaults.SecondaryIndicator(
+                                    Modifier.tabIndicatorOffset(pos),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         },
                         divider = {}
                     ) {
@@ -761,7 +764,7 @@ fun WishlistScreen(
                         }
                     }
                 } else {
-                    items(filteredItems, key = { it.item.id }) { itemWithCat ->
+                    itemsIndexed(filteredItems, key = { index, item -> "wish_${index}_${item.item.id}" }) { _, itemWithCat ->
                         val wishItem = itemWithCat.item
                         val category = itemWithCat.category
                         val subCategory = itemWithCat.subCategory

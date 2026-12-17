@@ -80,6 +80,7 @@ import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemePalette
 import com.example.ui.theme.rememberFluidPagerFlingBehavior
+import com.example.util.CrashLogger
 import com.example.util.PermissionHelper
 import com.example.util.PermissionPreferences
 import androidx.compose.material.icons.filled.Payments
@@ -486,6 +487,11 @@ fun MainAppContainer(
         }
     }
 
+    // Track currently active screen for crash diagnostics
+    LaunchedEffect(currentView) {
+        CrashLogger.setActiveScreen(currentView.name)
+    }
+
     // Sync pager when currentView changes programmatically from tab tap, drawer, back, or tab config change
     LaunchedEffect(currentView, visibleTabs) {
         val targetIndex = visibleTabs.indexOfFirst { it.toAppView() == currentView }
@@ -493,10 +499,15 @@ fun MainAppContainer(
             programmaticTargetPage = targetIndex
             headerScrollState.show()
             try {
-                pagerState.animateScrollToPage(
-                    page = targetIndex,
-                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                )
+                // Jump immediately across >1 tabs so intermediate heavy tabs aren't swept & composed in 320ms
+                if (kotlin.math.abs(pagerState.currentPage - targetIndex) > 1) {
+                    pagerState.scrollToPage(targetIndex)
+                } else {
+                    pagerState.animateScrollToPage(
+                        page = targetIndex,
+                        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                    )
+                }
             } finally {
                 if (programmaticTargetPage == targetIndex) {
                     programmaticTargetPage = null
@@ -527,10 +538,14 @@ fun MainAppContainer(
                 programmaticTargetPage = tabIndex
                 scope.launch {
                     try {
-                        pagerState.animateScrollToPage(
-                            page = tabIndex,
-                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-                        )
+                        if (kotlin.math.abs(pagerState.currentPage - tabIndex) > 1) {
+                            pagerState.scrollToPage(tabIndex)
+                        } else {
+                            pagerState.animateScrollToPage(
+                                page = tabIndex,
+                                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                            )
+                        }
                     } finally {
                         if (programmaticTargetPage == tabIndex) {
                             programmaticTargetPage = null
@@ -726,6 +741,7 @@ fun MainAppContainer(
                                         languageMode = languageMode,
                                         backupUiState = backupUiState,
                                         monthlyBudgets = monthlyBudgets,
+                                        allMonthlyBudgets = allMonthlyBudgets,
                                         selectedBudgetYear = selectedBudgetYear,
                                         selectedBudgetMonth = selectedBudgetMonth,
                                         isDemoMode = isDemoMode,
@@ -1648,7 +1664,7 @@ private fun TopNavigationBarRow(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
             },
             indicator = { tabPositions ->
-                tabPositions.getOrNull(selectedIndex)?.let { pos ->
+                tabPositions.getOrNull(safeSelectedIndex)?.let { pos ->
                     TabRowDefaults.SecondaryIndicator(
                         modifier = Modifier.tabIndicatorOffset(pos),
                         color = MaterialTheme.colorScheme.primary,
@@ -1743,7 +1759,7 @@ private fun BottomNavigationBarRow(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 },
                 indicator = { tabPositions ->
-                    tabPositions.getOrNull(selectedIndex)?.let { pos ->
+                    tabPositions.getOrNull(safeSelectedIndex)?.let { pos ->
                         TabRowDefaults.SecondaryIndicator(
                             modifier = Modifier.tabIndicatorOffset(pos),
                             color = MaterialTheme.colorScheme.primary,

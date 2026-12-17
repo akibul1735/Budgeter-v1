@@ -3,11 +3,16 @@ package com.example
 import android.app.Application
 import android.content.Context
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.model.Account
@@ -23,19 +28,28 @@ import com.example.data.model.Transaction
 import com.example.data.model.TransactionType
 import com.example.data.model.TransactionWithDetails
 import com.example.data.repository.AccountWithBalance
+import com.example.data.repository.FinancialOverview
 import com.example.ui.components.BudgetDateRangePreset
 import com.example.ui.components.BudgetFilterState
+import com.example.ui.components.filter.FilterValue
+import com.example.ui.components.filter.specs.NetEarningsFilterSpec
 import com.example.ui.dialogs.AddEditTransactionSheet
 import com.example.ui.screens.BudgetTrackingScreen
 import com.example.ui.screens.CategoryBudgetTrackingItem
 import com.example.ui.screens.CategoryGroupBudgetTracking
+import com.example.ui.screens.ItemsScreen
+import com.example.ui.screens.LabelsScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.MainAppContainer
+import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SavingsGoalsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.AppThemeConfig
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemeMode
 import com.example.ui.viewmodel.BudgetViewModel
+import com.example.util.CrashLogger
+import com.example.util.FilterStore
 import com.example.util.PermissionPreferences
 import com.example.util.TabFilterPreferences
 import com.example.util.TabPosition
@@ -428,6 +442,187 @@ class BudgetScreensTest {
         }
         composeTestRule.waitForIdle()
         assertTrue(SavingsGoalWithDetails(goal = goal).progressPercent.isFinite())
+    }
+
+    @Test
+    fun testNavigateAcrossBudgetNetEarningsItemsAndLabelsTabs() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        PermissionPreferences.getInstance(app).markPromptDismissed()
+        val viewModel = BudgetViewModel(app)
+        viewModel.setDemoMode(true)
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                MainAppContainer(viewModel = viewModel)
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Jump across distant tabs directly from Dashboard -> Budget -> Net Earnings -> Items Summary -> Labels
+        listOf(
+            "bottom_nav_budget" to "budget_tracking_screen",
+            "bottom_nav_net_earnings" to "reports_screen",
+            "bottom_nav_items_summary" to "Aggregated",
+            "bottom_nav_labels" to "labels_screen"
+        ).forEach { (navTag, expectedNode) ->
+            composeTestRule.onNodeWithTag(navTag).performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            if (expectedNode == "budget_tracking_screen" || expectedNode == "reports_screen") {
+                composeTestRule.onNodeWithTag(expectedNode).assertExists()
+            }
+        }
+
+        viewModel.setDemoMode(false)
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testReportsScreenAllModeBothOrphansAndNaNValues() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val filterStore = FilterStore.getInstance(app)
+        filterStore.saveFilterState(
+            NetEarningsFilterSpec.SPEC_KEY,
+            mapOf<String, FilterValue>(
+                NetEarningsFilterSpec.FIELD_FLOW_SCOPE to FilterValue.ToggleGroup(setOf(NetEarningsFilterSpec.SCOPE_ALL))
+            )
+        )
+
+        val now = System.currentTimeMillis()
+        val cashAcc = Account(id = 1, nameEn = "Cash", nameBn = "নগদ", type = AccountType.ASSET)
+        // Both expense and income transactions with missing/unrecognized category IDs -> triggers Uncategorized orphan in both groups
+        val expOrphanTx = Transaction(id = 101, amount = 350.0, type = TransactionType.EXPENSE, categoryId = 9991L, creditAccountId = 1, dateEpochMs = now, note = "Misc exp")
+        val incOrphanTx = Transaction(id = 102, amount = 1200.0, type = TransactionType.INCOME, categoryId = 9992L, debitAccountId = 1, dateEpochMs = now, note = "Misc inc")
+        val nanTx = Transaction(id = 103, amount = Double.NaN, type = TransactionType.EXPENSE, categoryId = null, creditAccountId = 1, dateEpochMs = now, note = "Broken")
+
+        val txs = listOf(
+            TransactionWithDetails(expOrphanTx, null, cashAcc, null, null),
+            TransactionWithDetails(incOrphanTx, cashAcc, null, null, null),
+            TransactionWithDetails(nanTx, null, cashAcc, null, null)
+        )
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                ReportsScreen(
+                    overview = FinancialOverview(
+                        totalAssets = 1000.0,
+                        totalLiabilities = 0.0,
+                        netWorth = 1000.0,
+                        monthlyIncome = Double.NaN,
+                        monthlyExpense = 350.0,
+                        monthlyNetSavings = 0.0,
+                        totalDebits = 1000.0,
+                        totalCredits = 1000.0,
+                        isLedgerBalanced = true
+                    ),
+                    accountsWithBalances = listOf(AccountWithBalance(cashAcc, 1000.0)),
+                    transactions = txs,
+                    categories = emptyList(),
+                    allAccounts = listOf(cashAcc),
+                    languageMode = LanguageMode.ENGLISH
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reports_screen").assertExists()
+
+        // Switch hierarchy to Items (flattens orphan expense & orphan income items together) and Groups
+        composeTestRule.onNodeWithText("Items").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Groups").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Grouped").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testItemsAndLabelsScreensWithInvalidColorsAndNaN() {
+        val now = System.currentTimeMillis()
+        val acc = Account(id = 1, nameEn = "Cash", nameBn = "নগদ", type = AccountType.ASSET)
+        val badColorCat = Category(id = 1, nameEn = "Groceries", nameBn = "মুদি", iconName = "ShoppingCart", colorHex = "not-a-hex", type = CategoryType.EXPENSE)
+        val tx1 = Transaction(id = 1, amount = Double.NaN, payeeOrPayer = "Local Store", type = TransactionType.EXPENSE, categoryId = 1, creditAccountId = 1, dateEpochMs = now, note = "#food #daily")
+        val tx2 = Transaction(id = 2, amount = 500.0, payeeOrPayer = "", type = TransactionType.INCOME, categoryId = null, debitAccountId = 1, dateEpochMs = now, note = "Bonus")
+        val txs = listOf(
+            TransactionWithDetails(tx1, null, acc, badColorCat, null),
+            TransactionWithDetails(tx2, acc, null, null, null)
+        )
+
+        var step by mutableIntStateOf(0)
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                if (step == 0) {
+                    ItemsScreen(
+                        transactions = txs,
+                        categories = listOf(badColorCat),
+                        accounts = listOf(acc),
+                        languageMode = LanguageMode.BANGLA,
+                        onTransactionClick = {}
+                    )
+                } else {
+                    LabelsScreen(
+                        transactions = txs,
+                        categories = listOf(badColorCat),
+                        accounts = listOf(acc),
+                        languageMode = LanguageMode.BANGLA,
+                        onTransactionClick = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        step = 1
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun testCrashLoggerAndSettingsCrashLogsPage() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        CrashLogger.resetForTesting(app)
+        CrashLogger.install(app)
+        CrashLogger.setActiveScreen("BUDGET")
+        CrashLogger.recordFatal(
+            thread = Thread.currentThread(),
+            throwable = IllegalStateException("Synthetic Budget tab test crash"),
+            context = app
+        )
+
+        val logs = CrashLogger.getLogs(app)
+        assertEquals(1, logs.size)
+        assertEquals("BUDGET", logs.first().activeScreen)
+        assertEquals("FATAL", logs.first().type)
+        assertTrue(logs.first().stackTrace.contains("Synthetic Budget tab test crash"))
+
+        val viewModel = BudgetViewModel(app)
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                SettingsScreen(
+                    viewModel = viewModel,
+                    languageMode = LanguageMode.ENGLISH,
+                    onNavigateToBackupSync = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list")
+            .performScrollToNode(hasTestTag("settings_crash_logs_item"))
+        composeTestRule.onNodeWithTag("settings_crash_logs_item").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("crash_logs_page").assertExists()
+        composeTestRule.onNodeWithTag("crash_log_card_0").assertExists()
+        composeTestRule.onNodeWithTag("crash_logs_copy_all_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        // Clear all recorded logs and verify empty state
+        composeTestRule.onNodeWithTag("crash_logs_clear_btn").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("crash_logs_confirm_clear_btn").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("crash_logs_empty_card").assertExists()
+        assertEquals(0, CrashLogger.getLogs(app).size)
+        CrashLogger.resetForTesting(app)
     }
 }
 

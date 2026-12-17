@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.example.ui.theme.rememberFluidFlingBehavior
 import androidx.compose.foundation.shape.CircleShape
@@ -138,13 +139,15 @@ enum class NetEarningsSort {
     NAME_A_TO_Z
 }
 
+private fun Double.safeRoundToInt(): Int = if (this.isFinite()) this.roundToInt() else 0
+
 data class CategoryEarningsTrackingItem(
     val category: Category,
     val actualAmount: Double,
     val transactions: List<TransactionWithDetails>,
     val percentageShare: Double = 0.0
 ) {
-    val percentageInt: Int get() = percentageShare.roundToInt()
+    val percentageInt: Int get() = percentageShare.safeRoundToInt()
 }
 
 data class CategoryGroupEarningsTracking(
@@ -155,7 +158,7 @@ data class CategoryGroupEarningsTracking(
     val percentageShare: Double = 0.0
 ) {
     val totalAmount: Double get() = items.sumOf { it.actualAmount }
-    val percentageInt: Int get() = percentageShare.roundToInt()
+    val percentageInt: Int get() = percentageShare.safeRoundToInt()
 
     fun localizedGroupName(mode: LanguageMode): String {
         return when (mode) {
@@ -448,8 +451,9 @@ fun ReportsScreen(
             val allGroupsWithOrphans = if (orphanTx.isNotEmpty()) {
                 val orphanAmt = orphanTx.sumOf { it.transaction.amount }
                 val orphanShare = if (totalFlowAmount > 0) (orphanAmt / totalFlowAmount) * 100.0 else 0.0
+                val orphanCatId = if (targetType == CategoryType.EXPENSE) -999L else -998L
                 val orphanCat = Category(
-                    id = -999L,
+                    id = orphanCatId,
                     nameEn = "Uncategorized",
                     nameBn = "শ্রেণীবিহীন",
                     type = targetType,
@@ -836,7 +840,9 @@ fun ReportsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val expenseRatioInt = if (totalMonthIncome > 0) ((totalMonthExpense / totalMonthIncome) * 100).roundToInt() else 0
+                            val expenseRatioInt = if (totalMonthIncome.isFinite() && totalMonthIncome > 0 && totalMonthExpense.isFinite()) {
+                                ((totalMonthExpense / totalMonthIncome) * 100.0).safeRoundToInt()
+                            } else 0
                             Text(
                                 text = if (totalMonthIncome > 0) "$expenseRatioInt% ${if (languageMode == LanguageMode.BANGLA) "আয়ের ব্যয়িত" else "of income"}"
                                 else if (languageMode == LanguageMode.BANGLA) "মাসিক খরচ" else "Outflows",
@@ -888,7 +894,9 @@ fun ReportsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            val savingsRateInt = if (totalMonthIncome > 0) ((netSavings / totalMonthIncome) * 100).roundToInt() else 0
+                            val savingsRateInt = if (totalMonthIncome.isFinite() && totalMonthIncome > 0 && netSavings.isFinite()) {
+                                ((netSavings / totalMonthIncome) * 100.0).safeRoundToInt()
+                            } else 0
                             Text(
                                 text = if (totalMonthIncome > 0) {
                                     if (isSurplus) "$savingsRateInt% ${if (languageMode == LanguageMode.BANGLA) "সঞ্চিত" else "savings rate"}"
@@ -1152,7 +1160,10 @@ fun ReportsScreen(
                                     sorted
                                 }
                             }
-                            items(allItems, key = { "item_${it.category.id}" }) { item ->
+                            itemsIndexed(
+                                items = allItems,
+                                key = { index, item -> "item_${index}_${item.category.type.name}_${item.category.id}" }
+                            ) { _, item ->
                                 NetEarningsCategoryRow(
                                     item = item,
                                     languageMode = languageMode,
@@ -1166,7 +1177,13 @@ fun ReportsScreen(
 
                         NetEarningsHierarchyView.ONLY_GROUPS -> {
                             // Only Group Cards
-                            items(categoryGroups, key = { "group_${it.parentCategory?.id ?: it.groupNameEn}" }) { group ->
+                            itemsIndexed(
+                                items = categoryGroups,
+                                key = { index, group ->
+                                    val gType = group.parentCategory?.type?.name ?: group.items.firstOrNull()?.category?.type?.name ?: "MIXED"
+                                    "group_${index}_${gType}_${group.parentCategory?.id ?: group.groupNameEn}"
+                                }
+                            ) { _, group ->
                                 NetEarningsGroupSection(
                                     group = group,
                                     isExpanded = false,
@@ -1181,8 +1198,15 @@ fun ReportsScreen(
 
                         NetEarningsHierarchyView.GROUPED -> {
                             // Full Group with Child Items
-                            items(categoryGroups, key = { "group_${it.parentCategory?.id ?: it.groupNameEn}" }) { group ->
-                                val groupId = group.parentCategory?.id?.toString() ?: group.groupNameEn
+                            itemsIndexed(
+                                items = categoryGroups,
+                                key = { index, group ->
+                                    val gType = group.parentCategory?.type?.name ?: group.items.firstOrNull()?.category?.type?.name ?: "MIXED"
+                                    "group_${index}_${gType}_${group.parentCategory?.id ?: group.groupNameEn}"
+                                }
+                            ) { _, group ->
+                                val gType = group.parentCategory?.type?.name ?: group.items.firstOrNull()?.category?.type?.name ?: "MIXED"
+                                val groupId = "${gType}_${group.parentCategory?.id?.toString() ?: group.groupNameEn}"
                                 val isExpanded = expandedGroups[groupId] ?: true
 
                                 NetEarningsGroupSection(
@@ -1982,7 +2006,7 @@ private fun NetEarningsCategoryTransactionsDetailDialog(
                             .height((item.transactions.size * 56).coerceIn(120, 240).dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(item.transactions, key = { it.transaction.id }) { txDetails ->
+                        itemsIndexed(item.transactions, key = { index, tx -> "tx_${index}_${tx.transaction.id}" }) { _, txDetails ->
                             val tx = txDetails.transaction
                             val dateStr = DateUtils.formatDate(tx.dateEpochMs, languageMode)
 
@@ -2377,7 +2401,7 @@ private fun NetEarningsSummaryDetailDialog(
                             .height((filteredList.size * 56).coerceIn(120, 220).dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(filteredList, key = { it.transaction.id }) { txDetails ->
+                        itemsIndexed(filteredList, key = { index, tx -> "summary_tx_${index}_${tx.transaction.id}" }) { _, txDetails ->
                             val tx = txDetails.transaction
                             val dateStr = DateUtils.formatDate(tx.dateEpochMs, languageMode)
                             val isExp = tx.type == TransactionType.EXPENSE

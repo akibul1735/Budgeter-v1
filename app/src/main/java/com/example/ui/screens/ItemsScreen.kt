@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -568,7 +569,7 @@ fun ItemsScreen(
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 125.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    items(aggregatedItems, key = { it.id }) { item ->
+                    itemsIndexed(aggregatedItems, key = { index, item -> "agg_${index}_${item.id}" }) { _, item ->
                         AggregatedItemCard(
                             item = item,
                             languageMode = languageMode,
@@ -787,8 +788,9 @@ fun ItemsScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val avgVal = (item.totalExpense + item.totalIncome) / item.transactionCount.coerceAtLeast(1)
                             Text(
-                                text = "${item.transactionCount} transactions • Avg: ${LanguageHelper.formatCurrency((item.totalExpense + item.totalIncome) / item.transactionCount, languageMode)}",
+                                text = "${item.transactionCount} transactions • Avg: ${LanguageHelper.formatCurrency(avgVal, languageMode)}",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -819,7 +821,7 @@ fun ItemsScreen(
                         .fillMaxWidth()
                         .height(340.dp)
                 ) {
-                    items(item.transactions, key = { it.transaction.id }) { txDetails ->
+                    itemsIndexed(item.transactions, key = { index, tx -> "item_tx_${index}_${tx.transaction.id}" }) { _, txDetails ->
                         val tx = txDetails.transaction
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -1029,8 +1031,9 @@ private fun AggregatedItemCard(
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
                                 shape = RoundedCornerShape(3.5.dp)
                             ) {
+                                val safePct = if (item.percentageShare.isFinite()) item.percentageShare.toInt() else 0
                                 Text(
-                                    text = if (languageMode == LanguageMode.BANGLA) "${item.percentageShare.toInt()}% মোট" else "${item.percentageShare.toInt()}% of total",
+                                    text = if (languageMode == LanguageMode.BANGLA) "${safePct}% মোট" else "${safePct}% of total",
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = SlateText,

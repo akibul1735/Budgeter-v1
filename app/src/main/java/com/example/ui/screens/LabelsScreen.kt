@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -909,7 +910,7 @@ fun LabelsScreen(
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 125.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        items(filteredUntaggedTxs, key = { it.transaction.id }) { item ->
+                        itemsIndexed(filteredUntaggedTxs, key = { index, item -> "untagged_${index}_${item.transaction.id}" }) { _, item ->
                             UntaggedTransactionRow(
                                 item = item,
                                 languageMode = languageMode,
@@ -961,7 +962,7 @@ fun LabelsScreen(
                         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 125.dp),
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        items(displayedAggregatedLabels, key = { it.labelName }) { label ->
+                        itemsIndexed(displayedAggregatedLabels, key = { index, label -> "label_${index}_${label.labelName}" }) { _, label ->
                             AggregatedLabelCard(
                                 label = label,
                                 labelMap = labelMap,
@@ -1189,7 +1190,7 @@ fun LabelsScreen(
                         .fillMaxWidth()
                         .height(340.dp)
                 ) {
-                    items(label.transactions, key = { it.transaction.id }) { txDetails ->
+                    itemsIndexed(label.transactions, key = { index, tx -> "label_tx_${index}_${tx.transaction.id}" }) { _, txDetails ->
                         val tx = txDetails.transaction
                         Surface(
                             shape = RoundedCornerShape(8.dp),

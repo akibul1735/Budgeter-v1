@@ -21,6 +21,7 @@ class BudgeterApp : Application(), ImageLoaderFactory, Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        com.example.util.CrashLogger.install(this)
         Log.d("BudgeterApp", "Initializing Budgeter Application with ProcessLifecycleObserver")
 
         // Explicitly initialize WorkManager to ensure it is always ready before background workers are scheduled
