@@ -18,8 +18,8 @@ android {
     applicationId = "com.budgeter.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 162
-    versionName = "4.50"
+    versionCode = 163
+    versionName = "4.51"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     buildConfigField("String", "GEMINI_API_KEY", "\"\"")
@@ -114,8 +114,8 @@ android {
       all {
         it.maxHeapSize = "1536m"
         it.jvmArgs(
-          "-Xmx1536m",
           "-Djava.awt.headless=true",
+          "-XX:MaxMetaspaceSize=512m",
           "--add-opens=java.base/java.lang=ALL-UNNAMED",
           "--add-opens=java.base/java.util=ALL-UNNAMED"
         )

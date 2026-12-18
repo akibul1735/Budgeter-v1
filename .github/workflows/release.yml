@@ -127,46 +127,62 @@ jobs:
       - name: Pre-fetch Robolectric Android SDK Jar
         run: |
           ROBO_DIR="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
-          if [ ! -s "$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.jar" ]; then
-            mkdir -p "$ROBO_DIR"
+          JAR_PATH="$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.jar"
+          POM_PATH="$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.pom"
+          mkdir -p "$ROBO_DIR"
+          if [ -f "$JAR_PATH" ] && ! unzip -tqq "$JAR_PATH" >/dev/null 2>&1; then
+            echo "Removing corrupted cached Robolectric jar..."
+            rm -f "$JAR_PATH"
+          fi
+          if [ ! -s "$JAR_PATH" ]; then
             echo "Pre-fetching Robolectric SDK 36 instrumented jar..."
-            curl -sSL --retry 3 --retry-delay 2 -o "$ROBO_DIR/android-all-instrumented-16-robolectric-13921718-i7.jar" \
-              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar" || true
+            curl -fsSL --retry 3 --retry-delay 2 -o "$JAR_PATH" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.jar" || rm -f "$JAR_PATH"
           else
-            echo "Robolectric SDK 36 jar already cached."
+            echo "Robolectric SDK 36 jar already cached and verified."
+          fi
+          if [ ! -s "$POM_PATH" ]; then
+            curl -fsSL --retry 3 --retry-delay 2 -o "$POM_PATH" \
+              "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7/android-all-instrumented-16-robolectric-13921718-i7.pom" || rm -f "$POM_PATH"
           fi
 
       - name: Run Unit & Robolectric Tests
         id: unit-tests
         env:
-          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2560m -XX:+UseParallelGC -XX:MaxMetaspaceSize=768m -Dkotlin.daemon.jvmargs=-Xmx1536m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
+          GRADLE_OPTS: "-Xmx2560m -XX:+UseParallelGC -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true"
         run: |
           mkdir -p build_logs
           set +e
           set -o pipefail
-          if [ -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-            ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee build_logs/test_unit.log
-            TEST_EXIT_CODE=$?
-          else
-            gradle :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee build_logs/test_unit.log
-            TEST_EXIT_CODE=$?
+          GRADLE_CMD="./gradlew"
+          if [ ! -f "./gradlew" ] || [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            GRADLE_CMD="gradle"
           fi
 
+          $GRADLE_CMD :app:testDebugUnitTest --no-daemon --max-workers=2 --stacktrace --console=plain 2>&1 | tee build_logs/test_unit.log
+          TEST_EXIT_CODE=$?
+
           if [ $TEST_EXIT_CODE -ne 0 ]; then
-            echo "::warning::Unit tests initial run exit code $TEST_EXIT_CODE. Retrying..."
-            if [ -f "./gradlew" ] && [ -f "gradle/wrapper/gradle-wrapper.jar" ]; then
-              ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee build_logs/test_unit_retry.log
-              TEST_EXIT_CODE=$?
-            fi
+            echo "::warning::Unit tests initial run exit code $TEST_EXIT_CODE. Retrying cleanly..."
+            $GRADLE_CMD :app:testDebugUnitTest --no-daemon --max-workers=2 --stacktrace --console=plain 2>&1 | tee build_logs/test_unit_retry.log
+            TEST_EXIT_CODE=$?
           fi
 
           if [ $TEST_EXIT_CODE -ne 0 ]; then
             echo "::error::Unit and Robolectric tests failed with exit code $TEST_EXIT_CODE"
             echo "### ❌ Unit & Robolectric Tests Failed" >> $GITHUB_STEP_SUMMARY
+            if ls app/build/test-results/testDebugUnitTest/TEST-*.xml >/dev/null 2>&1; then
+              echo "<details><summary>Failing Test Case Details</summary>" >> $GITHUB_STEP_SUMMARY
+              echo "" >> $GITHUB_STEP_SUMMARY
+              echo '```text' >> $GITHUB_STEP_SUMMARY
+              grep -rn -A 20 "<failure\|<error" app/build/test-results/testDebugUnitTest/TEST-*.xml >> $GITHUB_STEP_SUMMARY || true
+              echo '```' >> $GITHUB_STEP_SUMMARY
+              echo "</details>" >> $GITHUB_STEP_SUMMARY
+            fi
             echo "<details><summary>Click to view Unit Test Error Log (last 200 lines)</summary>" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo '```text' >> $GITHUB_STEP_SUMMARY
-            tail -n 200 build_logs/test_unit.log >> $GITHUB_STEP_SUMMARY
+            { tail -n 200 build_logs/test_unit_retry.log 2>/dev/null || tail -n 200 build_logs/test_unit.log; } >> $GITHUB_STEP_SUMMARY
             echo '```' >> $GITHUB_STEP_SUMMARY
             echo "</details>" >> $GITHUB_STEP_SUMMARY
             exit $TEST_EXIT_CODE

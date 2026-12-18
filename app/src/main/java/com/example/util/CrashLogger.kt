@@ -284,7 +284,9 @@ object CrashLogger {
                 }
             )
         }
-        getLogFile(context).writeText(arr.toString())
+        val targetFile = getLogFile(context)
+        targetFile.parentFile?.mkdirs()
+        targetFile.writeText(arr.toString())
     }
 
     private class BudgeterExceptionHandler : Thread.UncaughtExceptionHandler {

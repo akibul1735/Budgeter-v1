@@ -55,9 +55,11 @@ import com.example.util.TabFilterPreferences
 import com.example.util.TabPosition
 import com.example.util.TabPreferences
 import java.util.Calendar
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,6 +72,30 @@ class BudgetScreensTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun setUp() {
+        resetSharedTestState()
+    }
+
+    @After
+    fun tearDown() {
+        resetSharedTestState()
+    }
+
+    private fun resetSharedTestState() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        app.getSharedPreferences("budgeter_tab_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("budgeter_tab_filter_sort_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("budgeter_tab_filter_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("budgeter_app_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences("unified_filter_store", Context.MODE_PRIVATE).edit().clear().commit()
+        TabPreferences.resetInstanceForTesting()
+        TabPreferences.getInstance(app).resetToDefaults()
+        TabFilterPreferences.resetInstanceForTesting()
+        FilterStore.resetInstanceForTesting()
+        CrashLogger.resetForTesting(app)
+    }
 
     @Test
     fun testRevertExpenseWithPlusSign() {
@@ -285,8 +311,6 @@ class BudgetScreensTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("budget_sort_button").assertExists().performClick()
         composeTestRule.waitForIdle()
-        viewModel.setDemoMode(false)
-        composeTestRule.waitForIdle()
     }
 
     @Test
@@ -462,7 +486,7 @@ class BudgetScreensTest {
         listOf(
             "bottom_nav_budget" to "budget_tracking_screen",
             "bottom_nav_net_earnings" to "reports_screen",
-            "bottom_nav_items_summary" to "Aggregated",
+            "bottom_nav_items_summary" to "items_screen",
             "bottom_nav_labels" to "labels_screen"
         ).forEach { (navTag, expectedNode) ->
             composeTestRule.onNodeWithTag(navTag).performScrollTo().performClick()
@@ -471,9 +495,6 @@ class BudgetScreensTest {
                 composeTestRule.onNodeWithTag(expectedNode).assertExists()
             }
         }
-
-        viewModel.setDemoMode(false)
-        composeTestRule.waitForIdle()
     }
 
     @Test
