@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,9 +27,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -49,11 +55,13 @@ import androidx.compose.material.icons.automirrored.filled.TrendingDown
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ContentPaste
@@ -67,20 +75,33 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,18 +148,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.window.Dialog
+import androidx.fragment.app.FragmentActivity
 import com.example.data.model.Account
 import com.example.data.model.AccountType
 import com.example.data.model.Category
@@ -168,6 +196,8 @@ import com.example.ui.theme.SolidIncome
 import com.example.ui.theme.SolidPrimary
 import com.example.ui.viewmodel.BudgetViewModel
 import com.example.util.AccountCalcConfig
+import com.example.util.BiometricAvailability
+import com.example.util.BiometricHelper
 import com.example.util.DateUtils
 import com.example.util.IconHelper
 import com.example.util.LanguageHelper
@@ -379,10 +409,40 @@ fun BudgetScreen(
     // Tabs: 0 -> BM Dashboard, 1 -> Expenses, 2 -> Incomes, 3 -> Assets, 4 -> Liabilities
     var selectedTab by remember(initialTab) { mutableIntStateOf(if (initialTab != 0) initialTab else tabFilterPrefs.budgetMakerSelectedTab) }
     val budgetMakerTabPosition by viewModel.budgetMakerTabPosition.collectAsStateWithLifecycle()
+    val showBudgetTier2Insights by viewModel.showBudgetTier2Insights.collectAsStateWithLifecycle()
+    val showBudgetTier3Suggestions by viewModel.showBudgetTier3Suggestions.collectAsStateWithLifecycle()
     val tabsAtTop = budgetMakerTabPosition == TabPosition.TOP
+    var isBottomBarVisible by remember { mutableStateOf(true) }
     var showTabSettingsMenu by remember { mutableStateOf(false) }
     var showCopyPreviousConfirmDialog by remember { mutableStateOf(false) }
     var showCopyPasteDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedTab, tabsAtTop) {
+        isBottomBarVisible = true
+    }
+
+    val bottomBarScrollConnection = remember {
+        var accumulatedDelta = 0f
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (kotlin.math.abs(dy) > 1f) {
+                    if ((dy < 0f && accumulatedDelta > 0f) || (dy > 0f && accumulatedDelta < 0f)) {
+                        accumulatedDelta = 0f
+                    }
+                    accumulatedDelta += dy
+                    if (accumulatedDelta < -28f && isBottomBarVisible) {
+                        isBottomBarVisible = false
+                        accumulatedDelta = 0f
+                    } else if (accumulatedDelta > 18f && !isBottomBarVisible) {
+                        isBottomBarVisible = true
+                        accumulatedDelta = 0f
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     var globalExpenseFrequency by remember { mutableStateOf(BudgetFrequency.MONTHLY) }
     var globalIncomeFrequency by remember { mutableStateOf(BudgetFrequency.MONTHLY) }
@@ -1640,30 +1700,22 @@ fun BudgetScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            if (!tabsAtTop) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 3.dp,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    BudgetTabBar(
-                        selectedTab = selectedTab,
-                        tabLabels = tabLabels,
-                        onTabSelected = { navigateToBudgetTab(it) }
-                    )
-                }
-            }
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(bottom = if (!tabsAtTop && isBottomBarVisible) 78.dp else 8.dp)
+            )
         }
     ) { innerPadding ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .testTag("budget_screen")
         ) {
+            Column(
+                modifier = Modifier.fillMaxSize()
+            ) {
             // Top Bar with Menu/Back and "Budget Maker" Label on First Row, and Settings on Right
             Surface(
                 color = MaterialTheme.colorScheme.surface,
@@ -1882,6 +1934,60 @@ fun BudgetScreen(
                                             showTabSettingsMenu = false
                                         }
                                     )
+
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (languageMode == LanguageMode.BANGLA) "সাবটাইটেল লাইন (১ম স্তর)" else "Insights Line (Tier 1)",
+                                                fontSize = 13.sp,
+                                                fontWeight = if (showBudgetTier2Insights) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (showBudgetTier2Insights) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (showBudgetTier2Insights) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (showBudgetTier2Insights) {
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            viewModel.setShowBudgetTier2Insights(!showBudgetTier2Insights)
+                                        }
+                                    )
+
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (languageMode == LanguageMode.BANGLA) "সাজেশন চিপস (২য় স্তর)" else "Suggestion Chips (Tier 2)",
+                                                fontSize = 13.sp,
+                                                fontWeight = if (showBudgetTier3Suggestions) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (showBudgetTier3Suggestions) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (showBudgetTier3Suggestions) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        },
+                                        trailingIcon = {
+                                            if (showBudgetTier3Suggestions) {
+                                                Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+                                            }
+                                        },
+                                        onClick = {
+                                            viewModel.setShowBudgetTier3Suggestions(!showBudgetTier3Suggestions)
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -2065,7 +2171,8 @@ fun BudgetScreen(
                 state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .nestedScroll(bottomBarScrollConnection),
                 flingBehavior = rememberFluidPagerFlingBehavior(pagerState = pagerState),
                 beyondViewportPageCount = 1
             ) { pageIndex ->
@@ -2173,6 +2280,29 @@ fun BudgetScreen(
                                     updateExpenseFilter
                                 )
                             },
+                            onCycleFilterGroup = { groupOptions ->
+                                val activeOpt = groupOptions.firstOrNull { it != BudgetFilterOption.ALL && it in expenseSelectedFilters }
+                                val nextOpt = if (activeOpt == null) {
+                                    groupOptions.firstOrNull { it != BudgetFilterOption.ALL }
+                                } else {
+                                    val idx = groupOptions.indexOf(activeOpt)
+                                    if (idx + 1 < groupOptions.size) groupOptions[idx + 1] else null
+                                }
+                                var latestFilters = expenseSelectedFilters
+                                var latestTabFilter = expenseFilter
+                                if (activeOpt != null) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, activeOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                if (nextOpt != null && nextOpt != BudgetFilterOption.ALL) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, nextOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                updateExpenseFilter(latestTabFilter)
+                                expenseSelectedFilters = latestFilters
+                            },
                             onResetFilters = {
                                 updateExpenseFilter(BudgetMakerTabFilter())
                                 expenseSelectedFilters = emptySet()
@@ -2196,7 +2326,9 @@ fun BudgetScreen(
                             },
                             onSaveMultiple = { budgets ->
                                 viewModel.saveMultipleMonthlyBudgets(budgets)
-                            }
+                            },
+                            showTier2Insights = showBudgetTier2Insights,
+                            showTier3Suggestions = showBudgetTier3Suggestions
                         )
                     }
                     2 -> {
@@ -2227,6 +2359,29 @@ fun BudgetScreen(
                                     updateIncomeFilter
                                 )
                             },
+                            onCycleFilterGroup = { groupOptions ->
+                                val activeOpt = groupOptions.firstOrNull { it != BudgetFilterOption.ALL && it in incomeSelectedFilters }
+                                val nextOpt = if (activeOpt == null) {
+                                    groupOptions.firstOrNull { it != BudgetFilterOption.ALL }
+                                } else {
+                                    val idx = groupOptions.indexOf(activeOpt)
+                                    if (idx + 1 < groupOptions.size) groupOptions[idx + 1] else null
+                                }
+                                var latestFilters = incomeSelectedFilters
+                                var latestTabFilter = incomeFilter
+                                if (activeOpt != null) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, activeOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                if (nextOpt != null && nextOpt != BudgetFilterOption.ALL) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, nextOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                updateIncomeFilter(latestTabFilter)
+                                incomeSelectedFilters = latestFilters
+                            },
                             onResetFilters = {
                                 updateIncomeFilter(BudgetMakerTabFilter())
                                 incomeSelectedFilters = emptySet()
@@ -2250,7 +2405,9 @@ fun BudgetScreen(
                             },
                             onSaveMultiple = { budgets ->
                                 viewModel.saveMultipleMonthlyBudgets(budgets)
-                            }
+                            },
+                            showTier2Insights = showBudgetTier2Insights,
+                            showTier3Suggestions = showBudgetTier3Suggestions
                         )
                     }
                     3 -> {
@@ -2281,6 +2438,29 @@ fun BudgetScreen(
                                     updateAssetFilter
                                 )
                             },
+                            onCycleFilterGroup = { groupOptions ->
+                                val activeOpt = groupOptions.firstOrNull { it != BudgetFilterOption.ALL && it in assetSelectedFilters }
+                                val nextOpt = if (activeOpt == null) {
+                                    groupOptions.firstOrNull { it != BudgetFilterOption.ALL }
+                                } else {
+                                    val idx = groupOptions.indexOf(activeOpt)
+                                    if (idx + 1 < groupOptions.size) groupOptions[idx + 1] else null
+                                }
+                                var latestFilters = assetSelectedFilters
+                                var latestTabFilter = assetFilter
+                                if (activeOpt != null) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, activeOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                if (nextOpt != null && nextOpt != BudgetFilterOption.ALL) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, nextOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                updateAssetFilter(latestTabFilter)
+                                assetSelectedFilters = latestFilters
+                            },
                             onResetFilters = {
                                 updateAssetFilter(BudgetMakerTabFilter())
                                 assetSelectedFilters = emptySet()
@@ -2304,7 +2484,9 @@ fun BudgetScreen(
                             },
                             onSaveMultiple = { budgets ->
                                 viewModel.saveMultipleMonthlyBudgets(budgets)
-                            }
+                            },
+                            showTier2Insights = showBudgetTier2Insights,
+                            showTier3Suggestions = showBudgetTier3Suggestions
                         )
                     }
                     4 -> {
@@ -2335,6 +2517,29 @@ fun BudgetScreen(
                                     updateLiabilityFilter
                                 )
                             },
+                            onCycleFilterGroup = { groupOptions ->
+                                val activeOpt = groupOptions.firstOrNull { it != BudgetFilterOption.ALL && it in liabilitySelectedFilters }
+                                val nextOpt = if (activeOpt == null) {
+                                    groupOptions.firstOrNull { it != BudgetFilterOption.ALL }
+                                } else {
+                                    val idx = groupOptions.indexOf(activeOpt)
+                                    if (idx + 1 < groupOptions.size) groupOptions[idx + 1] else null
+                                }
+                                var latestFilters = liabilitySelectedFilters
+                                var latestTabFilter = liabilityFilter
+                                if (activeOpt != null) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, activeOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                if (nextOpt != null && nextOpt != BudgetFilterOption.ALL) {
+                                    latestFilters = handleQuickFilterToggle(latestFilters, nextOpt, latestTabFilter) { updated ->
+                                        latestTabFilter = updated
+                                    }
+                                }
+                                updateLiabilityFilter(latestTabFilter)
+                                liabilitySelectedFilters = latestFilters
+                            },
                             onResetFilters = {
                                 updateLiabilityFilter(BudgetMakerTabFilter())
                                 liabilitySelectedFilters = emptySet()
@@ -2359,10 +2564,30 @@ fun BudgetScreen(
                             },
                             onSaveMultiple = { budgets ->
                                 viewModel.saveMultipleMonthlyBudgets(budgets)
-                            }
+                            },
+                            showTier2Insights = showBudgetTier2Insights,
+                            showTier3Suggestions = showBudgetTier3Suggestions
                         )
                     }
                 }
+            }
+        }
+
+            // Modern Floating Bottom Pill Tab Bar with smooth scroll auto-hide
+            AnimatedVisibility(
+                visible = !tabsAtTop && isBottomBarVisible,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                BudgetBottomPillBar(
+                    selectedTab = selectedTab,
+                    tabLabels = tabLabels,
+                    onTabSelected = { navigateToBudgetTab(it) }
+                )
             }
         }
     }
@@ -2542,16 +2767,69 @@ fun BudgetScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.copyBudgetsFromPreviousMonth()
                         showCopyPreviousConfirmDialog = false
-                        scope.launch {
-                            snackbarHostState.showSnackbar(
-                                if (languageMode == LanguageMode.BANGLA) "আগের মাসের বাজেট সফলভাবে কপি হয়েছে" else "Copied previous month's budgets successfully"
+                        val activity = context.findFragmentActivity()
+                        val availability = BiometricHelper.checkBiometricAvailability(context)
+                        if (activity != null && availability == BiometricAvailability.AVAILABLE) {
+                            BiometricHelper.showBiometricPrompt(
+                                activity = activity,
+                                title = if (languageMode == LanguageMode.BANGLA) "ফিঙ্গারপ্রিন্ট নিশ্চিত করুন" else "Confirm with Fingerprint",
+                                subtitle = if (languageMode == LanguageMode.BANGLA) {
+                                    "আগের মাসের বাজেট কপি করতে যাচাই করুন"
+                                } else {
+                                    "Authenticate to copy previous month's budgets"
+                                },
+                                negativeButtonText = if (languageMode == LanguageMode.BANGLA) "বাতিল" else "Cancel",
+                                onSuccess = {
+                                    viewModel.copyBudgetsFromPreviousMonth()
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (languageMode == LanguageMode.BANGLA) "আগের মাসের বাজেট সফলভাবে কপি হয়েছে" else "Copied previous month's budgets successfully"
+                                        )
+                                    }
+                                },
+                                onError = { _, errMsg ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (languageMode == LanguageMode.BANGLA) "যাচাইকরণ ব্যর্থ হয়েছে: $errMsg" else "Verification failed: $errMsg"
+                                        )
+                                    }
+                                },
+                                onNegativeClick = {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (languageMode == LanguageMode.BANGLA) "বাজেট কপি বাতিল করা হয়েছে" else "Budget copy cancelled"
+                                        )
+                                    }
+                                }
                             )
+                        } else {
+                            scope.launch {
+                                val msg = when (availability) {
+                                    BiometricAvailability.NONE_ENROLLED -> if (languageMode == LanguageMode.BANGLA) {
+                                        "ডিভাইসে কোনো ফিঙ্গারপ্রিন্ট সেট করা নেই। আগে ডিভাইস সেটিংসে ফিঙ্গারপ্রিন্ট যোগ করুন।"
+                                    } else {
+                                        "No fingerprint enrolled. Please set up biometrics in device settings."
+                                    }
+                                    else -> if (languageMode == LanguageMode.BANGLA) {
+                                        "এই ডিভাইসে ফিঙ্গারপ্রিন্ট যাচাইকরণ উপলব্ধ নয়।"
+                                    } else {
+                                        "Fingerprint authentication is not available on this device."
+                                    }
+                                }
+                                snackbarHostState.showSnackbar(msg)
+                            }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.testTag("confirm_copy_previous_biometric_btn")
                 ) {
+                    Icon(
+                        imageVector = Icons.Default.Fingerprint,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(if (languageMode == LanguageMode.BANGLA) "হ্যাঁ, কপি করুন" else "Yes, Copy")
                 }
             },
@@ -2689,6 +2967,102 @@ private fun BudgetTabBar(
                 },
                 modifier = Modifier.testTag("budget_tab_$index")
             )
+        }
+    }
+}
+
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? = when (this) {
+    is FragmentActivity -> this
+    is ContextWrapper -> baseContext.findFragmentActivity()
+    else -> null
+}
+
+@Composable
+private fun BudgetBottomPillBar(
+    selectedTab: Int,
+    tabLabels: List<String>,
+    onTabSelected: (Int) -> Unit
+) {
+    val shortLabels = listOf(
+        tabLabels.getOrElse(0) { "BM" }.replace("BM ", "").take(10),
+        tabLabels.getOrElse(1) { "Exp" }.take(10),
+        tabLabels.getOrElse(2) { "Inc" }.take(10),
+        tabLabels.getOrElse(3) { "Ast" }.take(10),
+        tabLabels.getOrElse(4) { "Lib" }.take(10)
+    )
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("budget_bottom_pill_bar")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabLabels.indices.forEach { index ->
+                val isSelected = selectedTab == index
+                val activeColor = when (index) {
+                    0 -> MaterialTheme.colorScheme.primary
+                    1 -> SolidExpense
+                    2 -> SolidIncome
+                    3 -> SolidPrimary
+                    4 -> AmberGold
+                    else -> MaterialTheme.colorScheme.primary
+                }
+                val icon = when (index) {
+                    0 -> if (isSelected) Icons.Default.Dashboard else Icons.Outlined.Dashboard
+                    1 -> if (isSelected) Icons.Default.RemoveCircle else Icons.Outlined.RemoveCircleOutline
+                    2 -> if (isSelected) Icons.Default.AddCircle else Icons.Outlined.AddCircleOutline
+                    3 -> if (isSelected) Icons.Default.AccountBalance else Icons.Outlined.AccountBalance
+                    4 -> if (isSelected) Icons.Default.CreditCard else Icons.Outlined.CreditCard
+                    else -> Icons.Default.Dashboard
+                }
+                val pillBg by animateColorAsState(
+                    targetValue = if (isSelected) activeColor.copy(alpha = 0.14f) else Color.Transparent,
+                    label = "bm_tab_bg_$index"
+                )
+                val contentTint by animateColorAsState(
+                    targetValue = if (isSelected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    label = "bm_tab_tint_$index"
+                )
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(pillBg)
+                        .clickable { onTabSelected(index) }
+                        .padding(horizontal = 4.dp, vertical = 7.dp)
+                        .testTag("budget_tab_$index"),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = tabLabels.getOrElse(index) { "" },
+                        tint = contentTint,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Text(
+                        text = shortLabels.getOrElse(index) { "" },
+                        fontSize = 9.5.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = contentTint,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
     }
 }
@@ -3032,6 +3406,7 @@ private fun CategoriesBudgetEntryView(
     tabFilter: BudgetMakerTabFilter = BudgetMakerTabFilter(),
     selectedFilters: Set<BudgetFilterOption> = emptySet(),
     onFilterToggle: (BudgetFilterOption) -> Unit,
+    onCycleFilterGroup: (List<BudgetFilterOption>) -> Unit = {},
     onResetFilters: () -> Unit = {},
     selectedSort: BudgetSortOption,
     onSortChange: (BudgetSortOption) -> Unit,
@@ -3041,7 +3416,9 @@ private fun CategoriesBudgetEntryView(
     onCopyPrevious: () -> Unit,
     onItemClick: ((BudgetTargetItem) -> Unit)? = null,
     onSaveBudget: (BudgetTargetItem, Double, Boolean) -> Unit,
-    onSaveMultiple: (List<MonthlyBudget>) -> Unit
+    onSaveMultiple: (List<MonthlyBudget>) -> Unit,
+    showTier2Insights: Boolean = true,
+    showTier3Suggestions: Boolean = true
 ) {
     val budgetMap = remember(monthlyBudgets, selectedYear, selectedMonth) {
         monthlyBudgets.filter { it.year == selectedYear && it.month == selectedMonth }.associateBy { "${it.itemType}_${it.itemId}" }
@@ -3502,74 +3879,103 @@ private fun CategoriesBudgetEntryView(
                     }
                 }
 
-                // Tier 2: Filter & Sort Bar (Horizontal Chips & Sort Selector)
+                // Tier 2: Compact Cycling Filter Pills (matching Categories tab style) + Sort Selector
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Filter Chips Scrollable Row (Grouped by type of similarity)
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        BudgetFilterGroup.values().forEach { group ->
-                            val optionsInGroup = BudgetFilterOption.values().filter { it.group == group }
-                            val hasSelectedInGroup = optionsInGroup.any { opt ->
-                                if (opt == BudgetFilterOption.ALL) (selectedFilters.isEmpty() || BudgetFilterOption.ALL in selectedFilters) else opt in selectedFilters
+                    val consumeHorizontalScroll = remember {
+                        object : NestedScrollConnection {
+                            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                                return Offset(available.x, 0f)
                             }
-
-                            item(key = "group_header_${group.name}") {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (hasSelectedInGroup) sectionColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                    modifier = Modifier.padding(end = 2.dp)
-                                ) {
-                                    Text(
-                                        text = group.getTitle(languageMode),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (hasSelectedInGroup) sectionColor else MaterialTheme.colorScheme.outline,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-
-                            items(optionsInGroup, key = { "filter_opt_${it.name}" }) { opt ->
-                                val isSelected = if (opt == BudgetFilterOption.ALL) {
-                                    selectedFilters.isEmpty() || BudgetFilterOption.ALL in selectedFilters
-                                } else {
-                                    opt in selectedFilters
-                                }
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { onFilterToggle(opt) },
-                                    label = {
-                                        Text(
-                                            text = opt.getTitle(sectionItemType, languageMode),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = sectionColor.copy(alpha = 0.15f),
-                                        selectedLabelColor = sectionColor,
-                                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    border = BorderStroke(
-                                        0.6.dp,
-                                        if (isSelected) sectionColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                    ),
-                                    modifier = Modifier.height(30.dp)
-                                )
-                            }
-
-                            item(key = "group_sep_${group.name}") {
-                                Spacer(modifier = Modifier.width(4.dp))
+                            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                                return Velocity(available.x, 0f)
                             }
                         }
+                    }
+
+                    val cycleGroupOptions: (List<BudgetFilterOption>) -> Unit = { groupOptions ->
+                        onCycleFilterGroup(groupOptions)
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .nestedScroll(consumeHorizontalScroll)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val isBn = languageMode == LanguageMode.BANGLA
+
+                        // 1. General Cycle: All -> Only Remaining -> All
+                        val remainingActive = BudgetFilterOption.ONLY_REMAINING in selectedFilters
+                        BudgetCompactCyclePill(
+                            icon = if (remainingActive) Icons.Default.FilterList else Icons.Default.Layers,
+                            label = if (remainingActive) {
+                                BudgetFilterOption.ONLY_REMAINING.getTitle(sectionItemType, languageMode)
+                            } else {
+                                if (isBn) "সাধারণ: সব" else "All"
+                            },
+                            isActive = remainingActive,
+                            activeColor = sectionColor,
+                            modifier = Modifier.testTag("budget_cycle_general_btn"),
+                            onClick = { onFilterToggle(BudgetFilterOption.ONLY_REMAINING) }
+                        )
+
+                        // 2. Budget Status Cycle: Status -> Budgeted -> Unbudgeted -> Status
+                        val statusOptions = listOf(BudgetFilterOption.BUDGETED_ONLY, BudgetFilterOption.UNBUDGETED)
+                        val activeStatus = statusOptions.firstOrNull { it in selectedFilters }
+                        BudgetCompactCyclePill(
+                            icon = when (activeStatus) {
+                                BudgetFilterOption.BUDGETED_ONLY -> Icons.Default.CheckCircle
+                                BudgetFilterOption.UNBUDGETED -> Icons.Default.RadioButtonUnchecked
+                                else -> Icons.Default.Tune
+                            },
+                            label = activeStatus?.getTitle(sectionItemType, languageMode)
+                                ?: if (isBn) "বাজেট স্থিতি" else "Status",
+                            isActive = activeStatus != null,
+                            activeColor = sectionColor,
+                            modifier = Modifier.testTag("budget_cycle_status_btn"),
+                            onClick = { cycleGroupOptions(statusOptions) }
+                        )
+
+                        // 3. Activity Cycle: Activity -> Active -> 3M -> Freq Active -> Freq Budgeted -> Activity
+                        val activityOptions = listOf(
+                            BudgetFilterOption.ACTIVE_ONLY,
+                            BudgetFilterOption.ACTIVE_3_MONTHS,
+                            BudgetFilterOption.FREQ_ACTIVE,
+                            BudgetFilterOption.FREQ_BUDGETED
+                        )
+                        val activeActivity = activityOptions.firstOrNull { it in selectedFilters }
+                        BudgetCompactCyclePill(
+                            icon = Icons.Default.Refresh,
+                            label = activeActivity?.getTitle(sectionItemType, languageMode)
+                                ?: if (isBn) "কার্যক্রম" else "Activity",
+                            isActive = activeActivity != null,
+                            activeColor = sectionColor,
+                            modifier = Modifier.testTag("budget_cycle_activity_btn"),
+                            onClick = { cycleGroupOptions(activityOptions) }
+                        )
+
+                        // 4. Structure Cycle: Both -> Only Groups -> Only Categories -> Both
+                        val hierarchyOptions = listOf(BudgetFilterOption.ONLY_GROUPS, BudgetFilterOption.ONLY_CATEGORIES)
+                        val activeHierarchy = hierarchyOptions.firstOrNull { it in selectedFilters }
+                        BudgetCompactCyclePill(
+                            icon = when (activeHierarchy) {
+                                BudgetFilterOption.ONLY_GROUPS -> Icons.Default.Folder
+                                BudgetFilterOption.ONLY_CATEGORIES -> Icons.Default.Category
+                                else -> Icons.Default.Layers
+                            },
+                            label = activeHierarchy?.getTitle(sectionItemType, languageMode)
+                                ?: if (isBn) "গঠন" else "Structure",
+                            isActive = activeHierarchy != null,
+                            activeColor = sectionColor,
+                            modifier = Modifier.testTag("budget_cycle_hierarchy_btn"),
+                            onClick = { cycleGroupOptions(hierarchyOptions) }
+                        )
                     }
 
                     Spacer(modifier = Modifier.width(6.dp))
@@ -3697,7 +4103,9 @@ private fun CategoriesBudgetEntryView(
                             onItemClick = onItemClick,
                             onSaveBudget = { amtMonthly, isEnabled ->
                                 onSaveBudget(enhancedItem.item, amtMonthly, isEnabled)
-                            }
+                            },
+                            showTier2Insights = showTier2Insights,
+                            showTier3Suggestions = showTier3Suggestions
                         )
                     }
                 } else {
@@ -3838,7 +4246,9 @@ private fun CategoriesBudgetEntryView(
                                     onItemClick = onItemClick,
                                     onSaveBudget = { amtMonthly, isEnabled ->
                                         onSaveBudget(enhancedItem.item, amtMonthly, isEnabled)
-                                    }
+                                    },
+                                    showTier2Insights = showTier2Insights,
+                                    showTier3Suggestions = showTier3Suggestions
                                 )
                             }
                         }
@@ -3872,7 +4282,9 @@ private fun BudgetItemRow(
     languageMode: LanguageMode,
     sectionColor: Color,
     onItemClick: ((BudgetTargetItem) -> Unit)? = null,
-    onSaveBudget: (amountMonthly: Double, isEnabled: Boolean) -> Unit
+    onSaveBudget: (amountMonthly: Double, isEnabled: Boolean) -> Unit,
+    showTier2Insights: Boolean = true,
+    showTier3Suggestions: Boolean = true
 ) {
     val item = enhancedItem.item
     val savedBudget = enhancedItem.savedBudget
@@ -3977,35 +4389,37 @@ private fun BudgetItemRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val absCurrentAmt = kotlin.math.abs(displayedCurrentAmt)
-                    // Clickable Active Amount
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { showPopupCalculator = true }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
-                    ) {
-                        if (absCurrentAmt > 0) {
-                            Icon(
-                                imageVector = Icons.Default.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = BrandBlue,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = formatCompactCurrency(absCurrentAmt, languageMode),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
-                                color = BrandBlue
-                            )
-                        } else {
-                            Text(
-                                text = "0",
-                                fontWeight = FontWeight.Normal,
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.outline
-                            )
+                    // Only show the active amount when the item is selected/enabled
+                    if (isEnabled) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable { showPopupCalculator = true }
+                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                        ) {
+                            if (absCurrentAmt > 0) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountBalanceWallet,
+                                    contentDescription = null,
+                                    tint = BrandBlue,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = formatCompactCurrency(absCurrentAmt, languageMode),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp,
+                                    color = BrandBlue
+                                )
+                            } else {
+                                Text(
+                                    text = "0",
+                                    fontWeight = FontWeight.Normal,
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.outline
+                                )
+                            }
                         }
                     }
 
@@ -4078,14 +4492,16 @@ private fun BudgetItemRow(
                 }
             }
 
-            Text(
-                text = sublineText,
-                fontSize = 11.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (showTier2Insights) {
+                Text(
+                    text = sublineText,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             // TIER 3: Direct Amount Suggestion Buttons + Manual Option (Horizontally Swipeable)
             Row(
@@ -4154,56 +4570,58 @@ private fun BudgetItemRow(
                     )
                 }
 
-                // Right: Horizontally Swipeable Amount Suggestion Buttons & Manual Option
+                // Right: Horizontally Swipeable Amount Suggestion Buttons (optional via settings) & Manual Option (always shown)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = if (showTier3Suggestions) Arrangement.spacedBy(4.dp) else Arrangement.End
                 ) {
-                    suggestions.forEach { sugg ->
-                        val isSuggestionActive = kotlin.math.abs(currentMonthlyAmt - sugg.amountMonthly) < 0.5 && (currentMonthlyAmt > 0.0 || (sugg.amountMonthly == 0.0 && currentMonthlyAmt == 0.0 && isEnabled))
-                        val formattedAmount = formatCompactCurrency(sugg.amountMonthly, languageMode)
+                    if (showTier3Suggestions) {
+                        suggestions.forEach { sugg ->
+                            val isSuggestionActive = kotlin.math.abs(currentMonthlyAmt - sugg.amountMonthly) < 0.5 && (currentMonthlyAmt > 0.0 || (sugg.amountMonthly == 0.0 && currentMonthlyAmt == 0.0 && isEnabled))
+                            val formattedAmount = formatCompactCurrency(sugg.amountMonthly, languageMode)
 
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = if (isSuggestionActive) sectionColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
-                            border = BorderStroke(
-                                0.7.dp,
-                                if (isSuggestionActive) sectionColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            ),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable {
-                                    onSaveBudget(sugg.amountMonthly, true)
-                                }
-                                .testTag("sugg_btn_${item.id}_${sugg.index}")
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 2.5.dp)
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (isSuggestionActive) sectionColor else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.50f),
+                                border = BorderStroke(
+                                    0.7.dp,
+                                    if (isSuggestionActive) sectionColor else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                ),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        onSaveBudget(sugg.amountMonthly, true)
+                                    }
+                                    .testTag("sugg_btn_${item.id}_${sugg.index}")
                             ) {
-                                if (sugg.label.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 2.5.dp)
+                                ) {
+                                    if (sugg.label.isNotEmpty()) {
+                                        Text(
+                                            text = "${sugg.label}:",
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSuggestionActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.outline
+                                        )
+                                    }
                                     Text(
-                                        text = "${sugg.label}:",
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSuggestionActive) Color.White.copy(alpha = 0.9f) else MaterialTheme.colorScheme.outline
+                                        text = formattedAmount,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (isSuggestionActive) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = if (isSuggestionActive) Color.White else MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Text(
-                                    text = formattedAmount,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isSuggestionActive) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    color = if (isSuggestionActive) Color.White else MaterialTheme.colorScheme.onSurface
-                                )
                             }
                         }
                     }
 
-                    // Manual Option Button
+                    // Manual Option Button (always visible even when suggestion chips are hidden)
                     val isManualCustom = activeIndex == -1 && currentMonthlyAmt > 0.0
                     Surface(
                         shape = RoundedCornerShape(6.dp),
@@ -4220,7 +4638,7 @@ private fun BudgetItemRow(
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 2.5.dp)
+                            modifier = Modifier.padding(horizontal = 5.5.dp, vertical = 2.5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
@@ -4230,7 +4648,7 @@ private fun BudgetItemRow(
                             )
                             Text(
                                 text = "Manual",
-                                fontSize = 9.sp,
+                                fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isManualCustom) sectionColor else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -4617,6 +5035,8 @@ private fun BudgetDashboardView(
     onOpenSuggestionsHelp: () -> Unit = {}
 ) {
     var includeRunningExpendable by rememberSaveable { mutableStateOf(false) }
+    var activeInfoTopic by remember { mutableStateOf<String?>(null) }
+    val isBn = languageMode == LanguageMode.BANGLA
 
     // Formula: assets + incomes - expenses - liabilities (+ expendable if toggled on)
     val normLiabilities = kotlin.math.abs(totalLiabilities)
@@ -4628,42 +5048,51 @@ private fun BudgetDashboardView(
         modifier = Modifier
             .fillMaxSize()
             .testTag("budget_dashboard_view"),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 92.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Top KPI Banner Header (Without Actual switcher)
+        // Compact Header Row
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = if (languageMode == LanguageMode.BANGLA) "বাজেট ড্যাশবোর্ড ও অন্তর্দৃষ্টি" else "Budget Overview & Analytics",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = if (isBn) "বাজেট সারসংক্ষেপ" else "Budget Overview",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = DateUtils.formatMonthYear(year, month, languageMode),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline
-                    )
+                    IconButton(
+                        onClick = { activeInfoTopic = "TIPS" },
+                        modifier = Modifier.size(28.dp).testTag("bm_info_tips_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Tips & Guide",
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (includeRunningExpendable) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f) else MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(1.dp, if (includeRunningExpendable) MaterialTheme.colorScheme.secondary.copy(alpha = 0.3f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (includeRunningExpendable) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    border = BorderStroke(0.8.dp, if (includeRunningExpendable) MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 1.dp, bottom = 1.dp)
                     ) {
                         Text(
-                            text = if (languageMode == LanguageMode.BANGLA) "ব্যয়যোগ্য" else "Expendable",
-                            fontSize = 11.sp,
+                            text = if (isBn) "ব্যয়যোগ্য" else "Expendable",
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (includeRunningExpendable) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -4682,38 +5111,54 @@ private fun BudgetDashboardView(
             }
         }
 
-        // Summary KPI Card
+        // Compact Summary KPI Card (side-by-side layout with Info button for formula)
         item {
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                shape = RoundedCornerShape(14.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = if (includeRunningExpendable) {
-                                    if (languageMode == LanguageMode.BANGLA) "পরিকল্পিত ব্যালেন্স (ব্যয়যোগ্য সহ)" else "Planned Balance (with Expendable)"
-                                } else {
-                                    if (languageMode == LanguageMode.BANGLA) "পরিকল্পিত উদ্বৃত্ত / ঘাটতি" else "Planned Surplus / Deficit"
-                                },
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.outline,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (includeRunningExpendable) {
+                                        if (isBn) "ব্যালেন্স (ব্যয়যোগ্য সহ)" else "Balance (w/ Expendable)"
+                                    } else {
+                                        if (isBn) "পরিকল্পিত উদ্বৃত্ত / ঘাটতি" else "Planned Balance"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.outline,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                IconButton(
+                                    onClick = { activeInfoTopic = "FORMULA" },
+                                    modifier = Modifier.size(24.dp).testTag("bm_info_formula_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "Formula breakdown",
+                                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
                             Text(
                                 text = (if (isSurplus) "+" else "") + LanguageHelper.formatCurrency(finalSurplus, languageMode),
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (isSurplus) SolidIncome else SolidExpense
                             )
@@ -4722,73 +5167,51 @@ private fun BudgetDashboardView(
                         Surface(
                             shape = CircleShape,
                             color = (if (isSurplus) SolidIncome else SolidExpense).copy(alpha = 0.14f),
-                            modifier = Modifier.size(44.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isSurplus) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                     contentDescription = null,
                                     tint = if (isSurplus) SolidIncome else SolidExpense,
-                                    modifier = Modifier.size(24.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-                    // Formula Breakdown Banner
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (includeRunningExpendable) {
-                                "Assets (${LanguageHelper.formatCurrency(totalAssets, languageMode)}) + Incomes (${LanguageHelper.formatCurrency(totalIncomes, languageMode)}) − Expenses (${LanguageHelper.formatCurrency(totalExpenses, languageMode)}) − Liabilities (${LanguageHelper.formatCurrency(normLiabilities, languageMode)}) + Expendable (${LanguageHelper.formatCurrency(runningExpendable, languageMode)})"
-                            } else {
-                                "Assets (${LanguageHelper.formatCurrency(totalAssets, languageMode)}) + Incomes (${LanguageHelper.formatCurrency(totalIncomes, languageMode)}) − Expenses (${LanguageHelper.formatCurrency(totalExpenses, languageMode)}) − Liabilities (${LanguageHelper.formatCurrency(normLiabilities, languageMode)})"
-                            },
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Inflows vs Outflows Split
+                    // Compact Side-by-Side Inflows vs Outflows
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (languageMode == LanguageMode.BANGLA) "মোট পরিকল্পিত আন্তঃপ্রবাহ" else "Total Target Inflows",
-                                fontSize = 11.5.sp,
+                                text = if (isBn) "আন্তঃপ্রবাহ (Inflows)" else "Target Inflows",
+                                fontSize = 10.5.sp,
                                 color = MaterialTheme.colorScheme.outline
                             )
                             Text(
                                 text = LanguageHelper.formatCurrency(totalInflows, languageMode),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
+                                fontSize = 13.5.sp,
                                 color = SolidIncome
                             )
                         }
 
-                        Column(horizontalAlignment = Alignment.End) {
+                        Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                             Text(
-                                text = if (languageMode == LanguageMode.BANGLA) "মোট পরিকল্পিত বহিঃপ্রবাহ" else "Total Target Outflows",
-                                fontSize = 11.5.sp,
+                                text = if (isBn) "বহিঃপ্রবাহ (Outflows)" else "Target Outflows",
+                                fontSize = 10.5.sp,
                                 color = MaterialTheme.colorScheme.outline
                             )
                             Text(
                                 text = LanguageHelper.formatCurrency(totalOutflows, languageMode),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.5.sp,
+                                fontSize = 13.5.sp,
                                 color = SolidExpense
                             )
                         }
@@ -4908,16 +5331,7 @@ private fun BudgetDashboardView(
             }
         }
 
-        // Section Title: Budget Allocation Options
-        item {
-            Text(
-                text = if (languageMode == LanguageMode.BANGLA) "বাজেট বিভাজন ও বিকল্প" else "Budget Allocation & Options",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
+        // Section Title omitted to keep dashboard compact and clean
 
         // Row 1: Expenses & Incomes Cards
         item {
@@ -5069,22 +5483,24 @@ private fun BudgetDashboardView(
                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = { activeInfoTopic = "EXPENDABLE" },
+                                    modifier = Modifier.size(22.dp).testTag("bm_info_expendable_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Info,
+                                        contentDescription = "Expendable info",
+                                        tint = MaterialTheme.colorScheme.outline,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = LanguageHelper.formatCurrency(runningExpendable, languageMode),
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (runningExpendable >= 0) SolidIncome else SolidExpense
-                            )
-                            Text(
-                                text = if (includeRunningExpendable) {
-                                    if (languageMode == LanguageMode.BANGLA) "বাজেট সূত্রে যোগ করা হয়েছে" else "Included in planned balance formula"
-                                } else {
-                                    if (languageMode == LanguageMode.BANGLA) "বাজেট হিসাব থেকে বাদ দেওয়া হয়েছে" else "Excluded from formula calculation"
-                                },
-                                fontSize = 10.5.sp,
-                                color = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
@@ -5104,83 +5520,178 @@ private fun BudgetDashboardView(
             }
         }
 
-        // Actionable Insights Card
+        // Compact Formula & Suggestions Quick Row (details moved into Info dialog)
         item {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                ),
-                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                shape = RoundedCornerShape(14.dp),
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { activeInfoTopic = "TIPS" }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Lightbulb,
                             contentDescription = null,
                             tint = AmberGold,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (languageMode == LanguageMode.BANGLA) "স্মার্ট বাজেট পরামর্শ ও সূত্র" else "Smart Budget Formula & Insights",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = if (isBn) "বাজেট সূত্র ও টিপস" else "Formula & Tips",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Show details",
+                            tint = MaterialTheme.colorScheme.outline,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
 
-                    Text(
-                        text = if (languageMode == LanguageMode.BANGLA) {
-                            "• বর্তমান সূত্র: সম্পদ + আয় − ব্যয় − দায়" + (if (includeRunningExpendable) " + চলমান ব্যয়যোগ্য" else "")
-                        } else {
-                            "• Current Formula: Assets + Incomes − Expenses − Liabilities" + (if (includeRunningExpendable) " + Running Expendable" else "")
-                        },
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Swipe horizontally across suggestion pills (PB, PE/PI, F1/F2/F3) to set your plan instantly.",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Tap 'Manual' on any item to open the calculator and specify a custom budget amount.",
-                        fontSize = 11.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
                     OutlinedButton(
                         onClick = onOpenSuggestionsHelp,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(36.dp)
+                            .height(30.dp)
                             .testTag("btn_dashboard_suggestions_guide")
                     ) {
-                        Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Default.HelpOutline, contentDescription = null, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (languageMode == LanguageMode.BANGLA) "সাজেশন কোড গাইড (PB, PE, PI...)" else "Suggestions Guide (PB, PE, PI...)",
-                            fontSize = 12.sp,
+                            text = if (isBn) "সাজেশন গাইড" else "Guide",
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
             }
         }
+    }
 
-        item {
-            Spacer(modifier = Modifier.height(16.dp))
+    // Dashboard Info Popup Dialog
+    activeInfoTopic?.let { topic ->
+        val (title, body) = when (topic) {
+            "FORMULA" -> Pair(
+                if (isBn) "পরিকল্পিত ব্যালেন্স সূত্র" else "Planned Balance Formula",
+                buildString {
+                    append(if (isBn) "সম্পদ" else "Assets")
+                    append(" (${LanguageHelper.formatCurrency(totalAssets, languageMode)}) + ")
+                    append(if (isBn) "আয়" else "Incomes")
+                    append(" (${LanguageHelper.formatCurrency(totalIncomes, languageMode)}) − ")
+                    append(if (isBn) "ব্যয়" else "Expenses")
+                    append(" (${LanguageHelper.formatCurrency(totalExpenses, languageMode)}) − ")
+                    append(if (isBn) "দায়" else "Liabilities")
+                    append(" (${LanguageHelper.formatCurrency(normLiabilities, languageMode)})")
+                    if (includeRunningExpendable) {
+                        append(" + ")
+                        append(if (isBn) "চলমান ব্যয়যোগ্য" else "Expendable")
+                        append(" (${LanguageHelper.formatCurrency(runningExpendable, languageMode)})")
+                    }
+                    append("\n\n= ${LanguageHelper.formatCurrency(finalSurplus, languageMode)}")
+                }
+            )
+            "EXPENDABLE" -> Pair(
+                if (isBn) "চলমান ব্যয়যোগ্য অর্থ" else "Running Expendable",
+                if (isBn) {
+                    "সুইচটি চালু করলে এই মাসের ব্যালেন্স সূত্রে আপনার চলমান ব্যয়যোগ্য অর্থ যোগ হবে। বিস্তারিত দেখতে কার্ডটিতে ট্যাপ করুন।"
+                } else {
+                    "Toggle on to include your running expendable balance in the planned balance formula. Tap the card to inspect the breakdown."
+                }
+            )
+            else -> Pair(
+                if (isBn) "স্মার্ট বাজেট টিপস" else "Smart Budget Tips",
+                if (isBn) {
+                    "• সূত্র: সম্পদ + আয় − ব্যয় − দায়" + (if (includeRunningExpendable) " + চলমান ব্যয়যোগ্য" else "") +
+                        "\n• যেকোনো আইটেমের নিচে থাকা সাজেশন চিপে ট্যাপ করে দ্রুত বাজেট সেট করুন।" +
+                        "\n• নিজের মতো অ্যামাউন্ট দিতে 'Manual' বাটনে ট্যাপ করুন।"
+                } else {
+                    "• Formula: Assets + Incomes − Expenses − Liabilities" + (if (includeRunningExpendable) " + Running Expendable" else "") +
+                        "\n• Swipe horizontally across suggestion pills (PB, PE/PI, F1/F2/F3) to set your plan instantly." +
+                        "\n• Tap 'Manual' on any item to open the calculator for a custom amount."
+                }
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { activeInfoTopic = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(text = title, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            },
+            text = {
+                Text(text = body, fontSize = 13.sp, lineHeight = 19.sp)
+            },
+            confirmButton = {
+                Button(onClick = { activeInfoTopic = null }) {
+                    Text(if (isBn) "ঠিক আছে" else "Got it")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BudgetCompactCyclePill(
+    icon: ImageVector,
+    label: String,
+    isActive: Boolean,
+    activeColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val bgColor = if (isActive) activeColor.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val borderColor = if (isActive) activeColor.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val contentColor = if (isActive) activeColor else MaterialTheme.colorScheme.onSurface
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(0.85.dp, borderColor),
+        modifier = modifier
+            .height(29.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(12.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 10.5.sp,
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -5198,57 +5709,60 @@ private fun CategorySummaryCard(
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp),
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = color.copy(alpha = 0.12f),
-                    modifier = Modifier.size(28.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(16.dp))
+                    Surface(
+                        shape = CircleShape,
+                        color = color.copy(alpha = 0.13f),
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(imageVector = icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+                        }
                     }
+                    Text(
+                        text = title,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = "Go",
                     tint = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
 
             Text(
-                text = title,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-
-            Text(
                 text = LanguageHelper.formatCurrency(amount, languageMode),
-                fontSize = 15.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = color
-            )
-
-            Text(
-                text = if (languageMode == LanguageMode.BANGLA) "বাজেট লক্ষ্য" else "Budget Target",
-                fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.outline
+                color = color,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

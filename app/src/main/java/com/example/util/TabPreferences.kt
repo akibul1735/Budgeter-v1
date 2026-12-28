@@ -91,6 +91,12 @@ class TabPreferences(context: Context) {
     private val _budgetMakerTabPosition = MutableStateFlow(loadBudgetMakerTabPosition())
     val budgetMakerTabPosition: StateFlow<TabPosition> = _budgetMakerTabPosition.asStateFlow()
 
+    private val _showBudgetTier2Insights = MutableStateFlow(prefs.getBoolean(KEY_SHOW_BUDGET_TIER2_INSIGHTS, true))
+    val showBudgetTier2Insights: StateFlow<Boolean> = _showBudgetTier2Insights.asStateFlow()
+
+    private val _showBudgetTier3Suggestions = MutableStateFlow(prefs.getBoolean(KEY_SHOW_BUDGET_TIER3_SUGGESTIONS, true))
+    val showBudgetTier3Suggestions: StateFlow<Boolean> = _showBudgetTier3Suggestions.asStateFlow()
+
     private fun loadBudgetMakerTabPosition(): TabPosition {
         val positionStr = prefs.getString(KEY_BUDGET_MAKER_TAB_POSITION, TabPosition.TOP.name) ?: TabPosition.TOP.name
         return try {
@@ -103,6 +109,16 @@ class TabPreferences(context: Context) {
     fun setBudgetMakerTabPosition(position: TabPosition) {
         prefs.edit().putString(KEY_BUDGET_MAKER_TAB_POSITION, position.name).apply()
         _budgetMakerTabPosition.value = position
+    }
+
+    fun setShowBudgetTier2Insights(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_BUDGET_TIER2_INSIGHTS, show).apply()
+        _showBudgetTier2Insights.value = show
+    }
+
+    fun setShowBudgetTier3Suggestions(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_BUDGET_TIER3_SUGGESTIONS, show).apply()
+        _showBudgetTier3Suggestions.value = show
     }
 
     private fun loadConfig(): NavigationTabConfig {
@@ -203,6 +219,8 @@ class TabPreferences(context: Context) {
         private const val KEY_TABS_ORDER = "tab_nav_order"
         private const val KEY_ENABLED_TABS = "tab_nav_enabled"
         private const val KEY_BUDGET_MAKER_TAB_POSITION = "budget_maker_tab_position"
+        private const val KEY_SHOW_BUDGET_TIER2_INSIGHTS = "budget_show_tier2_insights"
+        private const val KEY_SHOW_BUDGET_TIER3_SUGGESTIONS = "budget_show_tier3_suggestions"
 
         @Volatile
         private var instance: TabPreferences? = null

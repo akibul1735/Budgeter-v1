@@ -187,6 +187,8 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     val tabConfig: StateFlow<NavigationTabConfig> = tabPrefs.config
     val budgetMakerTabPosition: StateFlow<TabPosition> = tabPrefs.budgetMakerTabPosition
+    val showBudgetTier2Insights: StateFlow<Boolean> = tabPrefs.showBudgetTier2Insights
+    val showBudgetTier3Suggestions: StateFlow<Boolean> = tabPrefs.showBudgetTier3Suggestions
     val accountCalcConfig: StateFlow<AccountCalcConfig> = accountCalcPrefs.config
     val dashboardConfig: StateFlow<DashboardConfig> = dashboardPrefs.config
     val currencyConfig: StateFlow<CurrencyConfig> = currencyPrefs.config
@@ -438,6 +440,14 @@ class BudgetViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setBudgetMakerTabPosition(position: TabPosition) {
         tabPrefs.setBudgetMakerTabPosition(position)
+    }
+
+    fun setShowBudgetTier2Insights(show: Boolean) {
+        tabPrefs.setShowBudgetTier2Insights(show)
+    }
+
+    fun setShowBudgetTier3Suggestions(show: Boolean) {
+        tabPrefs.setShowBudgetTier3Suggestions(show)
     }
 
     fun toggleTab(tab: AppTab, enabled: Boolean): Boolean {

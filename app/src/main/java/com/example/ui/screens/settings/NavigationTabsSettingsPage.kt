@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -71,6 +73,8 @@ fun NavigationTabsSettingsPage(
 ) {
     val tabConfig by viewModel.tabConfig.collectAsStateWithLifecycle()
     val budgetMakerTabPosition by viewModel.budgetMakerTabPosition.collectAsStateWithLifecycle()
+    val showBudgetTier2Insights by viewModel.showBudgetTier2Insights.collectAsStateWithLifecycle()
+    val showBudgetTier3Suggestions by viewModel.showBudgetTier3Suggestions.collectAsStateWithLifecycle()
     val isBangla = languageMode == LanguageMode.BANGLA
     var showPositionSheet by remember { mutableStateOf(false) }
     var showBudgetMakerPositionSheet by remember { mutableStateOf(false) }
@@ -328,6 +332,138 @@ fun NavigationTabsSettingsPage(
                         contentDescription = "Select",
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Budget Maker Item Suggestion Tier 2 Toggle (Insights/Subtitle line)
+            OutlinedCard(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.outlinedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.setShowBudgetTier2Insights(!showBudgetTier2Insights) }
+                    .testTag("budget_tier2_toggle_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (showBudgetTier2Insights) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isBangla) "বাজেট আইটেম সাবটাইটেল লাইন (১ম স্তর)" else "Budget Insights Line (Tier 1)",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isBangla) "বন্ধ করলে Actual / Budget / Target লাইন লুকানো থাকবে" else "Hide Actual / Budget / Target summary line under items",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.outline,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Switch(
+                        checked = showBudgetTier2Insights,
+                        onCheckedChange = { viewModel.setShowBudgetTier2Insights(it) },
+                        modifier = Modifier.testTag("budget_tier2_toggle_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
+                    )
+                }
+            }
+
+            // Budget Maker Item Suggestion Tier 3 Toggle (Suggestion chips; Manual button stays visible)
+            OutlinedCard(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.outlinedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.setShowBudgetTier3Suggestions(!showBudgetTier3Suggestions) }
+                    .testTag("budget_tier3_toggle_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (showBudgetTier3Suggestions) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isBangla) "বাজেট সাজেশন বাটন চিপস (২য় স্তর)" else "Budget Suggestion Chips (Tier 2)",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = if (isBangla) "বন্ধ করলে সাজেশন চিপস লুকানো থাকবে, তবে Manual বাটন থাকবে" else "Hide quick suggestion chips; Manual button always remains",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.outline,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Switch(
+                        checked = showBudgetTier3Suggestions,
+                        onCheckedChange = { viewModel.setShowBudgetTier3Suggestions(it) },
+                        modifier = Modifier.testTag("budget_tier3_toggle_switch"),
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = MaterialTheme.colorScheme.primary
+                        )
                     )
                 }
             }
