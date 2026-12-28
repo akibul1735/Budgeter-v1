@@ -156,9 +156,10 @@ object RmManagerHelper {
     }
 
     enum class RmRepaymentStatus {
-        UNPAID,           // Full liability remaining
-        PARTIALLY_REPAID, // Some repaid, some still remaining
-        SETTLED           // Fully repaid (0 remaining)
+        UNPAID,           // Full liability remaining (I owe them)
+        PARTIALLY_REPAID, // Some repaid, some still remaining (I owe them)
+        SETTLED,          // Balanced (0 remaining)
+        RECEIVABLE        // Overpaid / advance (They owe me, netBalance > 0)
     }
 
     enum class RmSortOption {
@@ -179,7 +180,16 @@ object RmManagerHelper {
     enum class RmStatusFilter {
         ALL,
         PENDING,
+        RECEIVABLE,
         SETTLED
+    }
+
+    enum class RmPeriodFilter {
+        ALL_TIME,
+        THIS_MONTH,
+        PREVIOUS_MONTH,
+        LAST_3_MONTHS,
+        THIS_YEAR
     }
 
     enum class RmFilterCategory {
@@ -192,6 +202,135 @@ object RmManagerHelper {
         RECONCILED,
         HIGH_LIABILITY,
         RECENT_WEEK
+    }
+
+    /**
+     * Returns inclusive [startMs, endMs] for a given period filter, or null for ALL_TIME.
+     */
+    fun getPeriodRangeMs(
+        period: RmPeriodFilter,
+        nowMs: Long = System.currentTimeMillis()
+    ): Pair<Long, Long>? {
+        if (period == RmPeriodFilter.ALL_TIME) return null
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMs
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+
+        return when (period) {
+            RmPeriodFilter.ALL_TIME -> null
+            RmPeriodFilter.THIS_MONTH -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                val start = cal.timeInMillis
+                cal.add(Calendar.MONTH, 1)
+                Pair(start, cal.timeInMillis - 1L)
+            }
+            RmPeriodFilter.PREVIOUS_MONTH -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                val end = cal.timeInMillis - 1L
+                cal.add(Calendar.MONTH, -1)
+                Pair(cal.timeInMillis, end)
+            }
+            RmPeriodFilter.LAST_3_MONTHS -> {
+                cal.set(Calendar.DAY_OF_MONTH, 1)
+                cal.add(Calendar.MONTH, 1)
+                val end = cal.timeInMillis - 1L
+                cal.add(Calendar.MONTH, -3)
+                Pair(cal.timeInMillis, end)
+            }
+            RmPeriodFilter.THIS_YEAR -> {
+                cal.set(Calendar.DAY_OF_YEAR, 1)
+                val start = cal.timeInMillis
+                cal.add(Calendar.YEAR, 1)
+                Pair(start, cal.timeInMillis - 1L)
+            }
+        }
+    }
+
+    /**
+     * Returns a localized month section label such as "This Month", "Previous Month", or "Oct 2026".
+     */
+    fun getMonthSectionLabel(
+        epochMs: Long,
+        languageMode: LanguageMode = LanguageMode.ENGLISH,
+        nowMs: Long = System.currentTimeMillis()
+    ): String {
+        val isBn = languageMode == LanguageMode.BANGLA
+        if (epochMs <= 0L) return if (isBn) "কোনো লেনদেন নেই" else "No Activity"
+
+        val nowCal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val itemCal = Calendar.getInstance().apply { timeInMillis = epochMs }
+
+        val nowYm = nowCal.get(Calendar.YEAR) * 12 + nowCal.get(Calendar.MONTH)
+        val itemYm = itemCal.get(Calendar.YEAR) * 12 + itemCal.get(Calendar.MONTH)
+
+        return when (nowYm - itemYm) {
+            0 -> if (isBn) "এই মাস" else "This Month"
+            1 -> if (isBn) "গত মাস" else "Previous Month"
+            else -> SimpleDateFormat("MMMM yyyy", Locale.US).format(Date(epochMs))
+        }
+    }
+
+    /**
+     * Returns a sortable year-month key ("yyyy-MM") for grouping transactions or entities.
+     */
+    fun getMonthSectionKey(epochMs: Long): String {
+        if (epochMs <= 0L) return "0000-00"
+        return SimpleDateFormat("yyyy-MM", Locale.US).format(Date(epochMs))
+    }
+
+    /**
+     * Resolves the exact referenceNo label string to attach to a reconciliation entry so it matches
+     * the entity's previous transaction(s).
+     */
+    fun resolveReconcileReferenceNo(entity: RmEntityBreakdown): String {
+        val previousTxs = entity.allTransactions.map { it.transactionWithDetails.transaction }
+        if (!entity.isAccount) {
+            // Preserve the exact casing/format used in the most recent entry referencing this label
+            for (tx in previousTxs) {
+                if (tx.referenceNo.isNotBlank()) {
+                    val parts = tx.referenceNo.split(Regex("[,;]"))
+                        .map { it.trim().removePrefix("#").trim() }
+                        .filter { it.isNotBlank() }
+                    val matched = parts.firstOrNull { it.equals(entity.name, ignoreCase = true) }
+                    if (matched != null) return matched
+                }
+            }
+            for (tx in previousTxs) {
+                val hashtagMatches = Regex("#[\\w\\u0980-\\u09FF]+")
+                    .findAll("${tx.note} ${tx.payeeOrPayer}")
+                    .map { it.value.removePrefix("#").trim() }
+                    .toList()
+                val matched = hashtagMatches.firstOrNull { it.equals(entity.name, ignoreCase = true) }
+                if (matched != null) return matched
+            }
+            return entity.name.removePrefix("#").trim()
+        }
+
+        // For RM Accounts, copy the exact label(s) from the most recent previous entry that has a label
+        val latestRef = previousTxs.firstOrNull { it.referenceNo.isNotBlank() }?.referenceNo?.trim()
+        if (!latestRef.isNullOrBlank()) {
+            return latestRef.split(Regex("[,;]"))
+                .map { it.trim().removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .joinToString(", ")
+        }
+
+        // Fallback: preserve latest explicit hashtag if previous entry used #tag in note/payee
+        for (tx in previousTxs) {
+            val tags = Regex("#[\\w\\u0980-\\u09FF]+")
+                .findAll("${tx.note} ${tx.payeeOrPayer}")
+                .map { it.value.removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .toList()
+            if (tags.isNotEmpty()) {
+                return tags.joinToString(", ")
+            }
+        }
+        return ""
     }
 
     /**
@@ -241,7 +380,8 @@ object RmManagerHelper {
         val totalBorrowed: Double,     // Total Debit / Taken In (Liabilities created)
         val totalRepaid: Double,       // Total Credit / Repaid (Liabilities settled)
         val remainingLiability: Double,// Outstanding to repay = max(0, totalBorrowed - totalRepaid)
-        val netBalance: Double,        // Negative balance (-৳ amount) if liability outstanding, 0 if settled, positive if overpaid
+        val remainingReceivable: Double = 0.0, // Receivable (they owe me) = max(0, totalRepaid - totalBorrowed)
+        val netBalance: Double,        // Negative (-৳) if I owe them, 0 if settled, positive (+৳) if they owe me
         val repaymentProgressPercent: Float, // 0f .. 1f
         val status: RmRepaymentStatus,
         val debitTransactions: List<RmTransactionItem>,
@@ -249,17 +389,6 @@ object RmManagerHelper {
         val allTransactions: List<RmTransactionItem>,
         val khatianLedgerRows: List<RmKhatianRow>,
         val lastActivityEpochMs: Long
-    )
-
-    /**
-     * Periodic Bar Data for Monthly Borrowed vs Repaid Chart.
-     */
-    data class RmPeriodicBar(
-        val label: String,
-        val yearMonthKey: String,
-        val borrowed: Double,
-        val repaid: Double,
-        val netChange: Double
     )
 
     /**
@@ -273,17 +402,19 @@ object RmManagerHelper {
         val totalRmAccountsCount: Int = rmAccounts.size,
         val totalRmOthersCount: Int = rmOthers.size,
         val totalPendingCount: Int = 0,
+        val totalReceivableCount: Int = 0,
         val totalSettledCount: Int = 0,
         val totalOutstandingLiability: Double,
-        val totalNetLiabilityBalance: Double, // Negative total (-৳) representing collective liability
+        val totalReceivable: Double = 0.0,
+        val totalNetLiabilityBalance: Double, // Signed net collective balance (-৳ due, +৳ receivable)
         val totalGrossBorrowed: Double,
         val totalGrossRepaid: Double,
         val overallRepaymentProgress: Float,
         val pendingCount: Int,
         val partiallyRepaidCount: Int,
+        val receivableCount: Int = 0,
         val settledCount: Int,
-        val globalKhatianRows: List<RmKhatianRow>,
-        val monthlyBars: List<RmPeriodicBar> = emptyList()
+        val globalKhatianRows: List<RmKhatianRow>
     )
 
     /**
@@ -318,8 +449,17 @@ object RmManagerHelper {
         excludeKeyword: String = "RM Others",
         sourceFilter: RmSourceFilter = RmSourceFilter.ALL,
         statusFilter: RmStatusFilter = RmStatusFilter.ALL,
+        periodFilter: RmPeriodFilter = RmPeriodFilter.ALL_TIME,
         hideZeroBalance: Boolean = false
     ): RmManagerScreenData {
+        val periodRangeMs = getPeriodRangeMs(periodFilter)
+        val periodTransactions = if (periodRangeMs == null) {
+            allTransactions
+        } else {
+            val (startMs, endMs) = periodRangeMs
+            allTransactions.filter { it.transaction.dateEpochMs in startMs..endMs }
+        }
+
         val rmAccountsList = allAccounts.filter { isRmAccount(it, includeKeyword, excludeKeyword) }
         val excludedAccountsList = allAccounts.filter { isExcludedAccount(it, excludeKeyword) }
         val excludedAccountIds = excludedAccountsList.map { it.id }.toSet()
@@ -329,11 +469,12 @@ object RmManagerHelper {
         val rmAccountBreakdowns = mutableListOf<RmEntityBreakdown>()
 
         for (acc in rmAccountsList) {
-            val accTxs = allTransactions.filter { item ->
+            val accTxs = periodTransactions.filter { item ->
                 val tx = item.transaction
                 tx.status != TransactionStatus.VOID &&
                         (tx.debitAccountId == acc.id || tx.creditAccountId == acc.id)
             }
+            if (periodRangeMs != null && accTxs.isEmpty()) continue
 
             val debitItems = mutableListOf<RmTransactionItem>()
             val creditItems = mutableListOf<RmTransactionItem>()
@@ -386,10 +527,11 @@ object RmManagerHelper {
                 }
             }
 
-            val totalDr = debitItems.sumOf { it.amount } + (if (acc.initialBalance > 0 && debitItems.isEmpty() && creditItems.isEmpty()) acc.initialBalance else 0.0)
+            val totalDr = debitItems.sumOf { it.amount } + (if (periodRangeMs == null && acc.initialBalance > 0 && debitItems.isEmpty() && creditItems.isEmpty()) acc.initialBalance else 0.0)
             val totalCr = creditItems.sumOf { it.amount }
-            val remainingDue = if (totalDr >= totalCr) totalDr - totalCr else 0.0
-            val netBal = totalCr - totalDr // Negative if remainingDue > 0 (e.g. -5000.0)
+            val remainingDue = if (totalDr > totalCr) totalDr - totalCr else 0.0
+            val remainingRec = if (totalCr > totalDr) totalCr - totalDr else 0.0
+            val netBal = totalCr - totalDr // Negative if I owe them, positive if they owe me
 
             val progress = when {
                 totalDr <= 0.0 -> if (totalCr > 0) 1.0f else 0.0f
@@ -398,14 +540,15 @@ object RmManagerHelper {
             }
 
             val status = when {
-                remainingDue <= 0.001 && (totalDr > 0 || totalCr > 0) -> RmRepaymentStatus.SETTLED
-                totalCr > 0.0 && remainingDue > 0.0 -> RmRepaymentStatus.PARTIALLY_REPAID
+                netBal > 0.001 -> RmRepaymentStatus.RECEIVABLE
+                abs(netBal) <= 0.001 && (totalDr > 0 || totalCr > 0) -> RmRepaymentStatus.SETTLED
+                totalCr > 0.0 && netBal < -0.001 -> RmRepaymentStatus.PARTIALLY_REPAID
                 else -> RmRepaymentStatus.UNPAID
             }
 
             // Build Chronological Khatian / Ledger Rows
             val khatianRows = buildKhatianLedgerRows(
-                initialBalance = acc.initialBalance,
+                initialBalance = if (periodRangeMs == null) acc.initialBalance else 0.0,
                 debitItems = debitItems,
                 creditItems = creditItems,
                 languageMode = languageMode
@@ -420,6 +563,7 @@ object RmManagerHelper {
                     totalBorrowed = totalDr,
                     totalRepaid = totalCr,
                     remainingLiability = remainingDue,
+                    remainingReceivable = remainingRec,
                     netBalance = netBal,
                     repaymentProgressPercent = progress,
                     status = status,
@@ -436,7 +580,7 @@ object RmManagerHelper {
         // Transactions from excluded accounts are split by label so each person/label has their own card.
         val labelTransactionsMap = mutableMapOf<String, MutableList<TransactionWithDetails>>()
 
-        for (item in allTransactions) {
+        for (item in periodTransactions) {
             val tx = item.transaction
             if (tx.status == TransactionStatus.VOID) continue
 
@@ -525,7 +669,8 @@ object RmManagerHelper {
 
             val totalDr = debitItems.sumOf { it.amount }
             val totalCr = creditItems.sumOf { it.amount }
-            val remainingDue = if (totalDr >= totalCr) totalDr - totalCr else 0.0
+            val remainingDue = if (totalDr > totalCr) totalDr - totalCr else 0.0
+            val remainingRec = if (totalCr > totalDr) totalCr - totalDr else 0.0
             val netBal = totalCr - totalDr
 
             val progress = when {
@@ -535,8 +680,9 @@ object RmManagerHelper {
             }
 
             val status = when {
-                remainingDue <= 0.001 && (totalDr > 0 || totalCr > 0) -> RmRepaymentStatus.SETTLED
-                totalCr > 0.0 && remainingDue > 0.0 -> RmRepaymentStatus.PARTIALLY_REPAID
+                netBal > 0.001 -> RmRepaymentStatus.RECEIVABLE
+                abs(netBal) <= 0.001 && (totalDr > 0 || totalCr > 0) -> RmRepaymentStatus.SETTLED
+                totalCr > 0.0 && netBal < -0.001 -> RmRepaymentStatus.PARTIALLY_REPAID
                 else -> RmRepaymentStatus.UNPAID
             }
 
@@ -563,6 +709,7 @@ object RmManagerHelper {
                     totalBorrowed = totalDr,
                     totalRepaid = totalCr,
                     remainingLiability = remainingDue,
+                    remainingReceivable = remainingRec,
                     netBalance = netBal,
                     repaymentProgressPercent = progress,
                     status = status,
@@ -581,7 +728,8 @@ object RmManagerHelper {
         val totalGrossBorrowed = allCombined.sumOf { it.totalBorrowed }
         val totalGrossRepaid = allCombined.sumOf { it.totalRepaid }
         val totalOutstandingLiability = allCombined.sumOf { it.remainingLiability }
-        val totalNetLiabilityBalance = -totalOutstandingLiability // Negative amount for liabilities
+        val totalReceivable = allCombined.sumOf { it.remainingReceivable }
+        val totalNetLiabilityBalance = allCombined.sumOf { it.netBalance }
         val overallProgress = when {
             totalGrossBorrowed <= 0.0 -> if (totalGrossRepaid > 0) 1.0f else 0.0f
             totalGrossRepaid >= totalGrossBorrowed -> 1.0f
@@ -590,14 +738,16 @@ object RmManagerHelper {
 
         val pendingCount = allCombined.count { it.status == RmRepaymentStatus.UNPAID }
         val partiallyRepaidCount = allCombined.count { it.status == RmRepaymentStatus.PARTIALLY_REPAID }
+        val receivableCount = allCombined.count { it.status == RmRepaymentStatus.RECEIVABLE }
         val settledCount = allCombined.count { it.status == RmRepaymentStatus.SETTLED }
 
         // Calculate Overall Group Counts (before category-specific filtering)
         val totalAllCount = allCombined.size
         val totalRmAccountsCount = rmAccountBreakdowns.size
         val totalRmOthersCount = rmOthersBreakdowns.size
-        val totalPendingCount = allCombined.count { it.remainingLiability > 0 }
-        val totalSettledCount = allCombined.count { it.status == RmRepaymentStatus.SETTLED }
+        val totalPendingCount = allCombined.count { it.remainingLiability > 0.001 }
+        val totalReceivableCount = receivableCount
+        val totalSettledCount = settledCount
 
         // Filter by search
         val searchFiltered = if (searchQuery.isBlank()) {
@@ -634,6 +784,7 @@ object RmManagerHelper {
         val statusFiltered = when (effectiveStatus) {
             RmStatusFilter.ALL -> sourceFiltered
             RmStatusFilter.PENDING -> sourceFiltered.filter { it.remainingLiability > 0.001 }
+            RmStatusFilter.RECEIVABLE -> sourceFiltered.filter { it.remainingReceivable > 0.001 }
             RmStatusFilter.SETTLED -> sourceFiltered.filter { it.status == RmRepaymentStatus.SETTLED }
         }
 
@@ -649,10 +800,10 @@ object RmManagerHelper {
         val sevenDaysAgo = now - 7L * 24 * 60 * 60 * 1000L
         val categoryFiltered = when (filterCategory) {
             RmFilterCategory.UNRECONCILED -> zeroFiltered.filter { entity ->
-                entity.allTransactions.any { !it.isReconciled } || entity.remainingLiability > 0
+                entity.allTransactions.any { !it.isReconciled } || abs(entity.netBalance) > 0.001
             }
             RmFilterCategory.RECONCILED -> zeroFiltered.filter { entity ->
-                entity.allTransactions.isNotEmpty() && entity.allTransactions.all { it.isReconciled } && entity.remainingLiability <= 0
+                entity.allTransactions.isNotEmpty() && entity.allTransactions.all { it.isReconciled } && abs(entity.netBalance) <= 0.001
             }
             RmFilterCategory.HIGH_LIABILITY -> zeroFiltered.filter { it.remainingLiability >= 10000.0 }
             RmFilterCategory.RECENT_WEEK -> zeroFiltered.filter { it.lastActivityEpochMs >= sevenDaysAgo }
@@ -721,49 +872,6 @@ object RmManagerHelper {
             }
         }
 
-        // Generate Monthly Bars for the Liability vs Repayment Graph
-        val monthYearFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-        val monthLabelFormat = SimpleDateFormat("MMM", Locale.US)
-
-        val cal = Calendar.getInstance()
-        val recentMonths = mutableListOf<Pair<String, String>>()
-        val tempCal = Calendar.getInstance()
-        tempCal.add(Calendar.MONTH, -5)
-        for (i in 0 until 6) {
-            recentMonths.add(Pair(monthYearFormat.format(tempCal.time), monthLabelFormat.format(tempCal.time)))
-            tempCal.add(Calendar.MONTH, 1)
-        }
-
-        // All RM transactions across all entities (not filtered by category so complete history is represented)
-        val allRmTxList = allCombined.flatMap { it.allTransactions }
-            .distinctBy { it.transactionWithDetails.transaction.id }
-
-        val activeMonths = allRmTxList.map {
-            val d = Date(it.dateEpochMs)
-            Pair(monthYearFormat.format(d), monthLabelFormat.format(d))
-        }.distinct().sortedBy { it.first }.takeLast(6)
-
-        val monthsToUse = if (activeMonths.isNotEmpty() && recentMonths.none { rm -> activeMonths.any { it.first == rm.first } }) {
-            activeMonths
-        } else {
-            recentMonths
-        }
-
-        val monthlyBars = monthsToUse.map { (ymKey, label) ->
-            val txInMonth = allRmTxList.filter {
-                monthYearFormat.format(Date(it.dateEpochMs)) == ymKey
-            }
-            val borrowedMonth = txInMonth.filter { it.isDebit }.sumOf { it.amount }
-            val repaidMonth = txInMonth.filter { !it.isDebit }.sumOf { it.amount }
-            RmPeriodicBar(
-                label = label,
-                yearMonthKey = ymKey,
-                borrowed = borrowedMonth,
-                repaid = repaidMonth,
-                netChange = repaidMonth - borrowedMonth
-            )
-        }
-
         return RmManagerScreenData(
             allEntities = sortedList,
             rmAccounts = filteredAccounts,
@@ -772,17 +880,19 @@ object RmManagerHelper {
             totalRmAccountsCount = totalRmAccountsCount,
             totalRmOthersCount = totalRmOthersCount,
             totalPendingCount = totalPendingCount,
+            totalReceivableCount = totalReceivableCount,
             totalSettledCount = totalSettledCount,
             totalOutstandingLiability = totalOutstandingLiability,
+            totalReceivable = totalReceivable,
             totalNetLiabilityBalance = totalNetLiabilityBalance,
             totalGrossBorrowed = totalGrossBorrowed,
             totalGrossRepaid = totalGrossRepaid,
             overallRepaymentProgress = overallProgress,
             pendingCount = pendingCount,
             partiallyRepaidCount = partiallyRepaidCount,
+            receivableCount = receivableCount,
             settledCount = settledCount,
-            globalKhatianRows = globalRows.sortedBy { it.dateEpochMs },
-            monthlyBars = monthlyBars
+            globalKhatianRows = globalRows.sortedBy { it.dateEpochMs }
         )
     }
 
@@ -935,7 +1045,18 @@ object RmManagerHelper {
         sb.append(if (isBn) "মোট পরিশোধিত (Credit): ৳ ${formatAmount(entity.totalRepaid)}\n" else "Total Repaid / Settled (Cr): ৳ ${formatAmount(entity.totalRepaid)}\n")
         val netBalStr = formatSignedLiabilityAmount(entity.netBalance)
         sb.append(if (isBn) "বর্তমান জের (Net Balance): $netBalStr\n" else "Current Balance (Jer): $netBalStr\n")
-        sb.append(if (isBn) "অবশিষ্ট বকেয়া দেনা: ৳ ${formatAmount(entity.remainingLiability)}\n" else "Outstanding Due: ৳ ${formatAmount(entity.remainingLiability)}\n")
+        val statusText = when (entity.status) {
+            RmRepaymentStatus.RECEIVABLE -> if (isBn) "পাওনা আছে (অগ্রিম)" else "Receivable (Owed to me)"
+            RmRepaymentStatus.SETTLED -> if (isBn) "সম্পূর্ণ পরিশোধিত" else "Fully Settled"
+            RmRepaymentStatus.PARTIALLY_REPAID -> if (isBn) "আংশিক পরিশোধিত" else "Partially Repaid"
+            RmRepaymentStatus.UNPAID -> if (isBn) "বকেয়া রয়েছে" else "Pending Due"
+        }
+        sb.append(if (isBn) "অবস্থা: $statusText\n" else "Status: $statusText\n")
+        if (entity.remainingReceivable > 0.001) {
+            sb.append(if (isBn) "পাওনা পরিমাণ: +৳ ${formatAmount(entity.remainingReceivable)}\n" else "Receivable Amount: +৳ ${formatAmount(entity.remainingReceivable)}\n")
+        } else {
+            sb.append(if (isBn) "অবশিষ্ট বকেয়া দেনা: ৳ ${formatAmount(entity.remainingLiability)}\n" else "Outstanding Due: ৳ ${formatAmount(entity.remainingLiability)}\n")
+        }
         sb.append(if (isBn) "পরিশোধের অগ্রগতি: ${(entity.repaymentProgressPercent * 100).toInt()}%\n" else "Repayment Progress: ${(entity.repaymentProgressPercent * 100).toInt()}%\n")
         sb.append("----------------------------\n")
         sb.append(if (isBn) "খতিয়ান লেনদেন তালিকা (${entity.khatianLedgerRows.size} টি):\n" else "Khatian Ledger Entries (${entity.khatianLedgerRows.size}):\n")

@@ -81,6 +81,7 @@ fun PopupCalculatorDialog(
     }
     var previewResult by remember { mutableStateOf<Double?>(if (initialValue > 0) initialValue else null) }
     var hasError by remember { mutableStateOf(false) }
+    var isInitialAmountPendingOverwrite by remember { mutableStateOf(initialValue > 0) }
 
     fun checkAndSavePercentage(expr: String) {
         val match = Regex("""(\d+(?:\.\d+)?)%""").find(expr)
@@ -108,6 +109,14 @@ fun PopupCalculatorDialog(
     }
 
     fun append(char: String) {
+        val isDigit = char.length == 1 && char[0] in '0'..'9'
+        if (isInitialAmountPendingOverwrite) {
+            isInitialAmountPendingOverwrite = false
+            if (isDigit) {
+                updateExpression(char)
+                return
+            }
+        }
         if (hasError && (char == "+" || char == "−" || char == "×" || char == "÷")) {
             return
         }
@@ -138,6 +147,7 @@ fun PopupCalculatorDialog(
     }
 
     fun applyPercentageSuggestion(pctString: String) {
+        isInitialAmountPendingOverwrite = false
         val pctValue = pctString.trim()
         val formattedPct = if (pctValue.endsWith("%")) pctValue else "$pctValue%"
         val isInitialState = expression.isBlank() || (initialValue > 0 && (expression == (if (initialValue % 1.0 == 0.0) initialValue.toLong().toString() else initialValue.toString())))
@@ -161,16 +171,19 @@ fun PopupCalculatorDialog(
     }
 
     fun backspace() {
+        isInitialAmountPendingOverwrite = false
         if (expression.isNotEmpty()) {
             updateExpression(expression.dropLast(1))
         }
     }
 
     fun clear() {
+        isInitialAmountPendingOverwrite = false
         updateExpression("")
     }
 
     fun addPreset(amount: Double) {
+        isInitialAmountPendingOverwrite = false
         val current = previewResult ?: 0.0
         val sum = current + amount
         val formatted = if (sum % 1.0 == 0.0) sum.toLong().toString() else String.format(Locale.US, "%.2f", sum).trimEnd('0').trimEnd('.')

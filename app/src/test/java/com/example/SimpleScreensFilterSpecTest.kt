@@ -857,6 +857,97 @@ class SimpleScreensFilterSpecTest {
     }
 
     @Test
+    fun testRmManagerReceivableStatusReconcileLabelAndMonthFilter() {
+        val nowCal = java.util.Calendar.getInstance()
+        val thisMonthMs = nowCal.timeInMillis
+        val prevMonthCal = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.DAY_OF_MONTH, 15)
+            add(java.util.Calendar.MONTH, -1)
+        }
+        val prevMonthMs = prevMonthCal.timeInMillis
+
+        val accReceivable = Account(id = 11, nameEn = "Raju RM", nameBn = "রাজু আরএম", type = com.example.data.model.AccountType.LIABILITY)
+        val accOthers = Account(id = 12, nameEn = "RM Others", nameBn = "আরএম অন্যান্য", type = com.example.data.model.AccountType.LIABILITY)
+
+        // They owe me 800 (I repaid/gave 1000, borrowed 200 -> netBalance = +800)
+        val txBorrow = TransactionWithDetails(
+            transaction = Transaction(
+                id = 201,
+                type = com.example.data.model.TransactionType.EXPENSE,
+                amount = 200.0,
+                creditAccountId = 11,
+                referenceNo = "TripLoan",
+                dateEpochMs = prevMonthMs
+            )
+        )
+        val txRepayMore = TransactionWithDetails(
+            transaction = Transaction(
+                id = 202,
+                type = com.example.data.model.TransactionType.INCOME,
+                amount = 1000.0,
+                debitAccountId = 11,
+                referenceNo = "TripLoan",
+                dateEpochMs = thisMonthMs
+            )
+        )
+        // RM Others label where they owe me 500
+        val txOtherRec = TransactionWithDetails(
+            transaction = Transaction(
+                id = 203,
+                type = com.example.data.model.TransactionType.INCOME,
+                amount = 500.0,
+                debitAccountId = 12,
+                referenceNo = "Sakib Bhai",
+                dateEpochMs = prevMonthMs
+            )
+        )
+
+        val allAccounts = listOf(accReceivable, accOthers)
+        val allTxs = listOf(txBorrow, txRepayMore, txOtherRec)
+
+        // 1. Positive net balance must be RECEIVABLE, never SETTLED
+        val allData = RmManagerHelper.computeRmManagerData(allAccounts = allAccounts, allTransactions = allTxs)
+        val raju = allData.allEntities.first { it.name == "Raju RM" }
+        assertEquals(RmManagerHelper.RmRepaymentStatus.RECEIVABLE, raju.status)
+        assertEquals(800.0, raju.remainingReceivable, 0.001)
+        assertEquals(0.0, raju.remainingLiability, 0.001)
+        assertEquals(800.0, raju.netBalance, 0.001)
+        assertEquals(1300.0, allData.totalReceivable, 0.001)
+        assertEquals(2, allData.receivableCount)
+        assertEquals(0, allData.settledCount)
+
+        // 2. Reconcile label matcher preserves previous entry's label
+        assertEquals("TripLoan", RmManagerHelper.resolveReconcileReferenceNo(raju))
+        val sakib = allData.allEntities.first { it.name == "Sakib Bhai" }
+        assertEquals("Sakib Bhai", RmManagerHelper.resolveReconcileReferenceNo(sakib))
+
+        // 3. Period filter separates This Month vs Previous Month
+        val thisMonthData = RmManagerHelper.computeRmManagerData(
+            allAccounts = allAccounts,
+            allTransactions = allTxs,
+            periodFilter = RmManagerHelper.RmPeriodFilter.THIS_MONTH
+        )
+        assertEquals(listOf("Raju RM"), thisMonthData.allEntities.map { it.name })
+        assertEquals(1000.0, thisMonthData.allEntities.first().totalRepaid, 0.001)
+
+        val prevMonthData = RmManagerHelper.computeRmManagerData(
+            allAccounts = allAccounts,
+            allTransactions = allTxs,
+            periodFilter = RmManagerHelper.RmPeriodFilter.PREVIOUS_MONTH
+        )
+        assertEquals(setOf("Raju RM", "Sakib Bhai"), prevMonthData.allEntities.map { it.name }.toSet())
+        assertEquals("This Month", RmManagerHelper.getMonthSectionLabel(thisMonthMs, LanguageMode.ENGLISH, thisMonthMs))
+        assertEquals("Previous Month", RmManagerHelper.getMonthSectionLabel(prevMonthMs, LanguageMode.ENGLISH, thisMonthMs))
+
+        // 4. FilterSpec round-trip for RECEIVABLE & PERIOD
+        var fState: FilterState = emptyMap()
+        fState = RmManagerFilterSpec.withStatusFilter(fState, RmManagerHelper.RmStatusFilter.RECEIVABLE)
+        fState = RmManagerFilterSpec.withPeriodFilter(fState, RmManagerHelper.RmPeriodFilter.PREVIOUS_MONTH)
+        assertEquals(RmManagerHelper.RmStatusFilter.RECEIVABLE, RmManagerFilterSpec.getStatusFilter(fState))
+        assertEquals(RmManagerHelper.RmPeriodFilter.PREVIOUS_MONTH, RmManagerFilterSpec.getPeriodFilter(fState))
+    }
+
+    @Test
     fun testMigrationFromTabFilterPreferencesForPaymentSourceAndRmManager() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val tabFilterPrefs = TabFilterPreferences.getInstance(context)

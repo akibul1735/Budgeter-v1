@@ -55,6 +55,7 @@ import com.example.ui.components.filter.specs.RmManagerFilterSpec
 import com.example.ui.theme.SolidPrimary
 import com.example.util.LanguageHelper
 import com.example.util.RmManagerHelper.RmFilterCategory
+import com.example.util.RmManagerHelper.RmPeriodFilter
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
 import com.example.util.RmManagerHelper.RmStatusFilter
@@ -71,11 +72,13 @@ import com.example.util.RmManagerHelper.RmStatusFilter
 fun RmSortFilterSheet(
     sortOption: RmSortOption,
     statusFilter: RmStatusFilter,
+    periodFilter: RmPeriodFilter = RmPeriodFilter.ALL_TIME,
     hideZeroBalance: Boolean,
     hasActiveFilters: Boolean,
     languageMode: LanguageMode,
     onSortChange: (RmSortOption) -> Unit,
     onStatusChange: (RmStatusFilter) -> Unit,
+    onPeriodChange: (RmPeriodFilter) -> Unit = {},
     onHideZeroChange: (Boolean) -> Unit,
     onMoreFilters: () -> Unit,
     onClearFilters: () -> Unit,
@@ -165,10 +168,10 @@ fun RmSortFilterSheet(
                     .clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 RmStatusSegment(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.85f),
                     selected = statusFilter == RmStatusFilter.ALL,
                     label = if (isBn) "সব" else "All",
                     tag = "rm_status_all",
@@ -177,16 +180,61 @@ fun RmSortFilterSheet(
                 RmStatusSegment(
                     modifier = Modifier.weight(1f),
                     selected = statusFilter == RmStatusFilter.PENDING,
-                    label = if (isBn) "বকেয়া" else "Pending",
+                    label = if (isBn) "বকেয়া" else "Due",
                     tag = "rm_status_pending",
                     onClick = { onStatusChange(RmStatusFilter.PENDING) }
                 )
                 RmStatusSegment(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.25f),
+                    selected = statusFilter == RmStatusFilter.RECEIVABLE,
+                    label = if (isBn) "পাওনা" else "Receivable",
+                    tag = "rm_status_receivable",
+                    onClick = { onStatusChange(RmStatusFilter.RECEIVABLE) }
+                )
+                RmStatusSegment(
+                    modifier = Modifier.weight(1.05f),
                     selected = statusFilter == RmStatusFilter.SETTLED,
-                    label = if (isBn) "পরিশোধিত" else "Settled",
+                    label = if (isBn) "পরিশোধ" else "Settled",
                     tag = "rm_status_settled",
                     onClick = { onStatusChange(RmStatusFilter.SETTLED) }
+                )
+            }
+
+            // ---------- Period ----------
+            RmSheetSectionLabel(if (isBn) "সময়কাল" else "Period")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.ALL_TIME,
+                    label = if (isBn) "সব সময়" else "All Time",
+                    tag = "rm_period_all_time",
+                    onClick = { onPeriodChange(RmPeriodFilter.ALL_TIME) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.THIS_MONTH,
+                    label = if (isBn) "এই মাস" else "This Month",
+                    tag = "rm_period_this_month",
+                    onClick = { onPeriodChange(RmPeriodFilter.THIS_MONTH) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.PREVIOUS_MONTH,
+                    label = if (isBn) "গত মাস" else "Prev Month",
+                    tag = "rm_period_previous_month",
+                    onClick = { onPeriodChange(RmPeriodFilter.PREVIOUS_MONTH) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.LAST_3_MONTHS,
+                    label = if (isBn) "গত ৩ মাস" else "Last 3 Months",
+                    tag = "rm_period_last_3_months",
+                    onClick = { onPeriodChange(RmPeriodFilter.LAST_3_MONTHS) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.THIS_YEAR,
+                    label = if (isBn) "এই বছর" else "This Year",
+                    tag = "rm_period_this_year",
+                    onClick = { onPeriodChange(RmPeriodFilter.THIS_YEAR) }
                 )
             }
 
@@ -286,6 +334,7 @@ fun RmMoreFilterSheet(
 
     val sourceFilter = RmManagerFilterSpec.getSourceFilter(draftState)
     val statusFilter = RmManagerFilterSpec.getStatusFilter(draftState)
+    val periodFilter = RmManagerFilterSpec.getPeriodFilter(draftState)
     val categoryFilter = RmManagerFilterSpec.getCategory(draftState)
     val sortOption = RmManagerFilterSpec.getSort(draftState)
     val hideZeroBalance = RmManagerFilterSpec.getHideZero(draftState)
@@ -372,10 +421,10 @@ fun RmMoreFilterSheet(
                     .clip(RoundedCornerShape(24.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                     .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 RmStatusSegment(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(0.85f),
                     selected = statusFilter == RmStatusFilter.ALL,
                     label = if (isBn) "সব" else "All",
                     tag = "rm_more_status_all",
@@ -384,16 +433,61 @@ fun RmMoreFilterSheet(
                 RmStatusSegment(
                     modifier = Modifier.weight(1f),
                     selected = statusFilter == RmStatusFilter.PENDING,
-                    label = if (isBn) "বকেয়া" else "Pending",
+                    label = if (isBn) "বকেয়া" else "Due",
                     tag = "rm_more_status_pending",
                     onClick = { draftState = RmManagerFilterSpec.withStatusFilter(draftState, RmStatusFilter.PENDING) }
                 )
                 RmStatusSegment(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.25f),
+                    selected = statusFilter == RmStatusFilter.RECEIVABLE,
+                    label = if (isBn) "পাওনা" else "Receivable",
+                    tag = "rm_more_status_receivable",
+                    onClick = { draftState = RmManagerFilterSpec.withStatusFilter(draftState, RmStatusFilter.RECEIVABLE) }
+                )
+                RmStatusSegment(
+                    modifier = Modifier.weight(1.05f),
                     selected = statusFilter == RmStatusFilter.SETTLED,
-                    label = if (isBn) "পরিশোধিত" else "Settled",
+                    label = if (isBn) "পরিশোধ" else "Settled",
                     tag = "rm_more_status_settled",
                     onClick = { draftState = RmManagerFilterSpec.withStatusFilter(draftState, RmStatusFilter.SETTLED) }
+                )
+            }
+
+            // ---------- 2.5. Period ----------
+            RmSheetSectionLabel(if (isBn) "সময়কাল" else "Period")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.ALL_TIME,
+                    label = if (isBn) "সব সময়" else "All Time",
+                    tag = "rm_more_period_all_time",
+                    onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.ALL_TIME) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.THIS_MONTH,
+                    label = if (isBn) "এই মাস" else "This Month",
+                    tag = "rm_more_period_this_month",
+                    onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.THIS_MONTH) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.PREVIOUS_MONTH,
+                    label = if (isBn) "গত মাস" else "Previous Month",
+                    tag = "rm_more_period_previous_month",
+                    onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.PREVIOUS_MONTH) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.LAST_3_MONTHS,
+                    label = if (isBn) "গত ৩ মাস" else "Last 3 Months",
+                    tag = "rm_more_period_last_3_months",
+                    onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.LAST_3_MONTHS) }
+                )
+                RmSortChip(
+                    selected = periodFilter == RmPeriodFilter.THIS_YEAR,
+                    label = if (isBn) "এই বছর" else "This Year",
+                    tag = "rm_more_period_this_year",
+                    onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.THIS_YEAR) }
                 )
             }
 
@@ -603,10 +697,12 @@ private fun RmStatusSegment(
         ) {
             Text(
                 text = label,
-                fontSize = 14.sp,
+                fontSize = 13.sp,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(vertical = 10.dp)
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp)
             )
         }
     }

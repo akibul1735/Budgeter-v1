@@ -661,6 +661,13 @@ fun AddEditTransactionSheet(
     }
 
     // Auto-select default accounts if empty or inactive
+    val isPrefilledRepayTransfer = remember(existingTransaction) {
+        existingTransaction != null &&
+            existingTransaction.id == 0L &&
+            existingTransaction.type == TransactionType.TRANSFER &&
+            existingTransaction.debitAccountId != null &&
+            existingTransaction.creditAccountId == null
+    }
     if (usableAccounts.isNotEmpty()) {
         val isCreditActive = accounts.firstOrNull { it.id == creditAccountId }?.isActive == true
         val isDebitActive = accounts.firstOrNull { it.id == debitAccountId }?.isActive == true
@@ -669,9 +676,13 @@ fun AddEditTransactionSheet(
         } else if (txType == TransactionType.INCOME && (debitAccountId == null || !isDebitActive)) {
             debitAccountId = usableAccounts.firstOrNull()?.id
         } else if (txType == TransactionType.TRANSFER) {
-            if (creditAccountId == null || !isCreditActive) creditAccountId = usableAccounts.firstOrNull()?.id
+            if (!isPrefilledRepayTransfer && (creditAccountId == null || !isCreditActive)) {
+                creditAccountId = usableAccounts.firstOrNull { it.id != debitAccountId }?.id
+                    ?: usableAccounts.firstOrNull()?.id
+            }
             if ((debitAccountId == null || !isDebitActive) && usableAccounts.size > 1) {
-                debitAccountId = usableAccounts.firstOrNull { it.id != creditAccountId }?.id ?: usableAccounts.getOrNull(1)?.id
+                debitAccountId = usableAccounts.firstOrNull { it.id != creditAccountId }?.id
+                    ?: usableAccounts.getOrNull(1)?.id
             }
         }
     }
@@ -1872,7 +1883,17 @@ fun AddEditTransactionSheet(
                             )
 
                             dateChips.forEach { (offsetDays, label) ->
-                                val targetTime = now + (offsetDays * oneDayMs)
+                                val targetCal = Calendar.getInstance().apply {
+                                    timeInMillis = now
+                                    add(Calendar.DAY_OF_YEAR, offsetDays.toInt())
+                                    if (offsetDays == -1L || offsetDays == -2L) {
+                                        set(Calendar.HOUR_OF_DAY, 21)
+                                        set(Calendar.MINUTE, 30)
+                                        set(Calendar.SECOND, 0)
+                                        set(Calendar.MILLISECOND, 0)
+                                    }
+                                }
+                                val targetTime = targetCal.timeInMillis
                                 val isSelected = DateUtils.isSameDay(selectedDateEpochMs, targetTime)
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -3658,12 +3679,23 @@ fun AddEditTransactionSheet(
             quickSelectMode = txConfig.autoSelectDateOnDayClick,
             onDateSelected = { newDateMillis ->
                 val oldCal = Calendar.getInstance().apply { timeInMillis = selectedDateEpochMs }
+                val yesterdayCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+                val twoDaysAgoCal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -2) }
+                val isYesterdayOrTwoDaysAgo = DateUtils.isSameDay(newDateMillis, yesterdayCal.timeInMillis) ||
+                    DateUtils.isSameDay(newDateMillis, twoDaysAgoCal.timeInMillis)
                 val newCal = Calendar.getInstance().apply {
                     timeInMillis = newDateMillis
-                    set(Calendar.HOUR_OF_DAY, oldCal.get(Calendar.HOUR_OF_DAY))
-                    set(Calendar.MINUTE, oldCal.get(Calendar.MINUTE))
-                    set(Calendar.SECOND, oldCal.get(Calendar.SECOND))
-                    set(Calendar.MILLISECOND, oldCal.get(Calendar.MILLISECOND))
+                    if (isYesterdayOrTwoDaysAgo) {
+                        set(Calendar.HOUR_OF_DAY, 21)
+                        set(Calendar.MINUTE, 30)
+                        set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
+                    } else {
+                        set(Calendar.HOUR_OF_DAY, oldCal.get(Calendar.HOUR_OF_DAY))
+                        set(Calendar.MINUTE, oldCal.get(Calendar.MINUTE))
+                        set(Calendar.SECOND, oldCal.get(Calendar.SECOND))
+                        set(Calendar.MILLISECOND, oldCal.get(Calendar.MILLISECOND))
+                    }
                 }
                 selectedDateEpochMs = newCal.timeInMillis
                 showDatePicker = false

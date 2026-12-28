@@ -23,7 +23,10 @@ import com.example.ui.components.filter.FilterSpec
 import com.example.ui.components.filter.FilterState
 import com.example.ui.components.filter.FilterValue
 import com.example.ui.components.filter.SortOptionItem
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.DateRange
 import com.example.util.RmManagerHelper.RmFilterCategory
+import com.example.util.RmManagerHelper.RmPeriodFilter
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
 import com.example.util.RmManagerHelper.RmStatusFilter
@@ -41,6 +44,7 @@ object RmManagerFilterSpec {
     const val FIELD_SEARCH = "search"
     const val FIELD_SOURCE = "source"
     const val FIELD_STATUS = "status"
+    const val FIELD_PERIOD = "period"
     const val FIELD_HIDE_ZERO = "hide_zero"
     const val FIELD_CATEGORY = "category"
     const val FIELD_SORT = "sort"
@@ -53,7 +57,15 @@ object RmManagerFilterSpec {
     // Status Condition IDs
     const val STATUS_ALL = "all"
     const val STATUS_PENDING = "pending"
+    const val STATUS_RECEIVABLE = "receivable"
     const val STATUS_SETTLED = "settled"
+
+    // Period Condition IDs
+    const val PERIOD_ALL_TIME = "all_time"
+    const val PERIOD_THIS_MONTH = "this_month"
+    const val PERIOD_PREVIOUS_MONTH = "previous_month"
+    const val PERIOD_LAST_3_MONTHS = "last_3_months"
+    const val PERIOD_THIS_YEAR = "this_year"
 
     // Hide Zero Condition ID
     const val HIDE_ZERO_ID = "hide_zero"
@@ -122,7 +134,22 @@ object RmManagerFilterSpec {
                     conditions = listOf(
                         FilterCondition(STATUS_ALL, "All Statuses", "সকল অবস্থা", icon = Icons.Default.DoneAll, group = "status"),
                         FilterCondition(STATUS_PENDING, "Pending Due", "বকেয়া", icon = Icons.AutoMirrored.Filled.TrendingDown, group = "status"),
+                        FilterCondition(STATUS_RECEIVABLE, "Receivable", "পাওনা", icon = Icons.AutoMirrored.Filled.TrendingUp, group = "status"),
                         FilterCondition(STATUS_SETTLED, "Settled", "পরিশোধিত", icon = Icons.Default.CheckCircle, group = "status")
+                    )
+                ),
+                FilterField.ToggleGroupField(
+                    id = FIELD_PERIOD,
+                    titleEn = "Period",
+                    titleBn = "সময়কাল",
+                    icon = Icons.Default.DateRange,
+                    defaultConditionIds = setOf(PERIOD_ALL_TIME),
+                    conditions = listOf(
+                        FilterCondition(PERIOD_ALL_TIME, "All Time", "সব সময়", icon = Icons.Default.DateRange, group = "period"),
+                        FilterCondition(PERIOD_THIS_MONTH, "This Month", "এই মাস", icon = Icons.Default.DateRange, group = "period"),
+                        FilterCondition(PERIOD_PREVIOUS_MONTH, "Previous Month", "গত মাস", icon = Icons.Default.DateRange, group = "period"),
+                        FilterCondition(PERIOD_LAST_3_MONTHS, "Last 3 Months", "গত ৩ মাস", icon = Icons.Default.DateRange, group = "period"),
+                        FilterCondition(PERIOD_THIS_YEAR, "This Year", "এই বছর", icon = Icons.Default.DateRange, group = "period")
                     )
                 ),
                 FilterField.ToggleGroupField(
@@ -191,6 +218,7 @@ object RmManagerFilterSpec {
         if (active != null && active.isNotEmpty()) {
             return when (active.firstOrNull()) {
                 STATUS_PENDING -> RmStatusFilter.PENDING
+                STATUS_RECEIVABLE -> RmStatusFilter.RECEIVABLE
                 STATUS_SETTLED -> RmStatusFilter.SETTLED
                 else -> RmStatusFilter.ALL
             }
@@ -199,6 +227,17 @@ object RmManagerFilterSpec {
             RmFilterCategory.PENDING_ONLY -> RmStatusFilter.PENDING
             RmFilterCategory.SETTLED_ONLY -> RmStatusFilter.SETTLED
             else -> RmStatusFilter.ALL
+        }
+    }
+
+    fun getPeriodFilter(state: FilterState): RmPeriodFilter {
+        val active = (state[FIELD_PERIOD] as? FilterValue.ToggleGroup)?.activeIds
+        return when (active?.firstOrNull()) {
+            PERIOD_THIS_MONTH -> RmPeriodFilter.THIS_MONTH
+            PERIOD_PREVIOUS_MONTH -> RmPeriodFilter.PREVIOUS_MONTH
+            PERIOD_LAST_3_MONTHS -> RmPeriodFilter.LAST_3_MONTHS
+            PERIOD_THIS_YEAR -> RmPeriodFilter.THIS_YEAR
+            else -> RmPeriodFilter.ALL_TIME
         }
     }
 
@@ -254,6 +293,7 @@ object RmManagerFilterSpec {
     fun withStatusFilter(state: FilterState, status: RmStatusFilter): FilterState {
         val id = when (status) {
             RmStatusFilter.PENDING -> STATUS_PENDING
+            RmStatusFilter.RECEIVABLE -> STATUS_RECEIVABLE
             RmStatusFilter.SETTLED -> STATUS_SETTLED
             RmStatusFilter.ALL -> STATUS_ALL
         }
@@ -262,6 +302,23 @@ object RmManagerFilterSpec {
         val legacyCat = getCategory(state)
         if (legacyCat == RmFilterCategory.PENDING_ONLY || legacyCat == RmFilterCategory.SETTLED_ONLY) {
             newMap[FIELD_CATEGORY] = FilterValue.ToggleGroup(setOf(CAT_ALL))
+        }
+        return newMap
+    }
+
+    fun withPeriodFilter(state: FilterState, period: RmPeriodFilter): FilterState {
+        val id = when (period) {
+            RmPeriodFilter.THIS_MONTH -> PERIOD_THIS_MONTH
+            RmPeriodFilter.PREVIOUS_MONTH -> PERIOD_PREVIOUS_MONTH
+            RmPeriodFilter.LAST_3_MONTHS -> PERIOD_LAST_3_MONTHS
+            RmPeriodFilter.THIS_YEAR -> PERIOD_THIS_YEAR
+            RmPeriodFilter.ALL_TIME -> PERIOD_ALL_TIME
+        }
+        val newMap = state.toMutableMap()
+        if (period == RmPeriodFilter.ALL_TIME) {
+            newMap.remove(FIELD_PERIOD)
+        } else {
+            newMap[FIELD_PERIOD] = FilterValue.ToggleGroup(setOf(id))
         }
         return newMap
     }

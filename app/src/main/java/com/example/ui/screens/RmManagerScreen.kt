@@ -11,10 +11,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -61,11 +62,11 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
@@ -178,6 +179,7 @@ import com.example.util.RmManagerHelper
 import com.example.util.RmManagerHelper.RmEntityBreakdown
 import com.example.util.RmManagerHelper.RmFilterCategory
 import com.example.util.RmManagerHelper.RmKhatianRow
+import com.example.util.RmManagerHelper.RmPeriodFilter
 import com.example.util.RmManagerHelper.RmRepaymentStatus
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
@@ -235,6 +237,7 @@ fun RmManagerScreen(
 
     val selectedSourceFilter = remember(filterState) { RmManagerFilterSpec.getSourceFilter(filterState) }
     val selectedStatusFilter = remember(filterState) { RmManagerFilterSpec.getStatusFilter(filterState) }
+    val selectedPeriodFilter = remember(filterState) { RmManagerFilterSpec.getPeriodFilter(filterState) }
     val hideZeroBalance = remember(filterState) { RmManagerFilterSpec.getHideZero(filterState) }
     val selectedFilterCategory = remember(filterState) { RmManagerFilterSpec.getCategory(filterState) }
     val selectedSortOption = remember(filterState) { RmManagerFilterSpec.getSort(filterState) }
@@ -268,6 +271,7 @@ fun RmManagerScreen(
         searchQuery,
         selectedSourceFilter,
         selectedStatusFilter,
+        selectedPeriodFilter,
         hideZeroBalance,
         selectedFilterCategory,
         selectedSortOption,
@@ -286,6 +290,7 @@ fun RmManagerScreen(
             excludeKeyword = filterConfig.excludeKeyword,
             sourceFilter = selectedSourceFilter,
             statusFilter = selectedStatusFilter,
+            periodFilter = selectedPeriodFilter,
             hideZeroBalance = hideZeroBalance
         )
     }
@@ -327,10 +332,28 @@ fun RmManagerScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                         } else {
+                            val subText = when {
+                                rmData.totalOutstandingLiability > 0.001 && rmData.totalReceivable > 0.001 ->
+                                    if (languageMode == LanguageMode.BANGLA)
+                                        "দেনা: -৳ ${RmManagerHelper.formatAmount(rmData.totalOutstandingLiability)} • পাওনা: +৳ ${RmManagerHelper.formatAmount(rmData.totalReceivable)}"
+                                    else
+                                        "Due: -৳ ${RmManagerHelper.formatAmount(rmData.totalOutstandingLiability)} • Rec: +৳ ${RmManagerHelper.formatAmount(rmData.totalReceivable)}"
+                                rmData.totalReceivable > 0.001 ->
+                                    if (languageMode == LanguageMode.BANGLA)
+                                        "মোট পাওনা: +৳ ${RmManagerHelper.formatAmount(rmData.totalReceivable)}"
+                                    else
+                                        "Total Receivable: +৳ ${RmManagerHelper.formatAmount(rmData.totalReceivable)}"
+                                else ->
+                                    "${LanguageHelper.getString("total_resting_liability", languageMode)}: ${if (rmData.totalOutstandingLiability > 0.001) "-৳ " else "৳ "}${RmManagerHelper.formatAmount(rmData.totalOutstandingLiability)}"
+                            }
                             Text(
-                                text = "${LanguageHelper.getString("total_resting_liability", languageMode)}: -৳ ${RmManagerHelper.formatAmount(rmData.totalOutstandingLiability)}",
+                                text = subText,
                                 fontSize = 12.sp,
-                                color = if (rmData.totalOutstandingLiability > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline,
+                                color = when {
+                                    rmData.totalOutstandingLiability > 0.001 -> MaterialTheme.colorScheme.error
+                                    rmData.totalReceivable > 0.001 -> SolidIncome
+                                    else -> MaterialTheme.colorScheme.outline
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.Medium
@@ -359,15 +382,13 @@ fun RmManagerScreen(
                 },
                 actions = {
                     if (selectedEntity != null) {
-                        // Reconcile Account Button (if it's an account)
-                        if (selectedEntity.isAccount && selectedEntity.account != null) {
-                            IconButton(onClick = { entityToReconcile = selectedEntity }) {
-                                Icon(
-                                    imageVector = Icons.Default.Verified,
-                                    contentDescription = LanguageHelper.getString("reconcile_account", languageMode),
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                        // Reconcile Button (Account or RM Others Label)
+                        IconButton(onClick = { entityToReconcile = selectedEntity }) {
+                            Icon(
+                                imageVector = Icons.Default.Verified,
+                                contentDescription = LanguageHelper.getString("reconcile_account", languageMode),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
 
                         // Share statement button
@@ -609,6 +630,7 @@ fun RmManagerScreen(
                 filterState
                     .minus(RmManagerFilterSpec.FIELD_SOURCE)
                     .minus(RmManagerFilterSpec.FIELD_STATUS)
+                    .minus(RmManagerFilterSpec.FIELD_PERIOD)
                     .minus(RmManagerFilterSpec.FIELD_SORT)
                     .minus(RmManagerFilterSpec.FIELD_HIDE_ZERO)
             }
@@ -663,6 +685,7 @@ fun RmManagerScreen(
                     languageMode = languageMode,
                     selectedSourceFilter = selectedSourceFilter,
                     selectedStatusFilter = selectedStatusFilter,
+                    selectedPeriodFilter = selectedPeriodFilter,
                     selectedSortOption = selectedSortOption,
                     hideZeroBalance = hideZeroBalance,
                     onCycleSource = {
@@ -676,10 +699,21 @@ fun RmManagerScreen(
                     onCycleStatus = {
                         val nextStatus = when (selectedStatusFilter) {
                             RmStatusFilter.ALL -> RmStatusFilter.PENDING
-                            RmStatusFilter.PENDING -> RmStatusFilter.SETTLED
+                            RmStatusFilter.PENDING -> RmStatusFilter.RECEIVABLE
+                            RmStatusFilter.RECEIVABLE -> RmStatusFilter.SETTLED
                             RmStatusFilter.SETTLED -> RmStatusFilter.ALL
                         }
                         updateFilterState(RmManagerFilterSpec.withStatusFilter(filterState, nextStatus))
+                    },
+                    onCyclePeriod = {
+                        val nextPeriod = when (selectedPeriodFilter) {
+                            RmPeriodFilter.ALL_TIME -> RmPeriodFilter.THIS_MONTH
+                            RmPeriodFilter.THIS_MONTH -> RmPeriodFilter.PREVIOUS_MONTH
+                            RmPeriodFilter.PREVIOUS_MONTH -> RmPeriodFilter.LAST_3_MONTHS
+                            RmPeriodFilter.LAST_3_MONTHS -> RmPeriodFilter.THIS_YEAR
+                            RmPeriodFilter.THIS_YEAR -> RmPeriodFilter.ALL_TIME
+                        }
+                        updateFilterState(RmManagerFilterSpec.withPeriodFilter(filterState, nextPeriod))
                     },
                     onCycleSort = {
                         val nextSort = when (selectedSortOption) {
@@ -777,38 +811,43 @@ fun RmManagerScreen(
     // Entity Balance Reconciliation BottomSheet (Accounts & RM Others Labels)
     if (entityToReconcile != null) {
         val targetEntity = entityToReconcile!!
-        val currentLiability = targetEntity.remainingLiability
+        val currentNetBalance = targetEntity.netBalance
 
         RmEntityReconcileBottomSheet(
             entity = targetEntity,
-            currentOutstandingLiability = currentLiability,
+            currentNetBalance = currentNetBalance,
             languageMode = languageMode,
             onDismiss = { entityToReconcile = null },
-            onConfirm = { targetRemainingDue ->
-                val diff = targetRemainingDue - currentLiability
+            onConfirm = { targetNetBalance ->
+                // diff = targetNet - currentNet
+                // diff < 0 => balance goes more negative (due increases / receivable decreases) => EXPENSE credited out of RM account (Dr in RM Manager)
+                // diff > 0 => balance goes more positive (due repaid / receivable increases) => INCOME debited into RM account (Cr in RM Manager)
+                val diff = targetNetBalance - currentNetBalance
+                val matchedLabelRef = RmManagerHelper.resolveReconcileReferenceNo(targetEntity)
                 if (abs(diff) >= 0.01) {
                     if (targetEntity.isAccount && targetEntity.account != null) {
                         val targetAcc = targetEntity.account
-                        val adjustmentTx = if (diff > 0) {
-                            // diff > 0: Liability increases -> Expense credited out of RM account (adds to Dr / borrowed in RM manager)
+                        val labelNotePrefix = if (matchedLabelRef.isNotBlank()) "#${matchedLabelRef.split(",").first().trim()} " else ""
+                        val adjustmentTx = if (diff < 0) {
                             Transaction(
                                 type = TransactionType.EXPENSE,
                                 amount = abs(diff),
                                 debitAccountId = null,
                                 creditAccountId = targetAcc.id,
-                                note = "RM Liability Adjustment (Reconciliation)",
+                                referenceNo = matchedLabelRef,
+                                note = "${labelNotePrefix}RM Liability Adjustment (Reconciliation)",
                                 payeeOrPayer = "${targetAcc.localizedName(languageMode)} Debit",
                                 status = TransactionStatus.RECONCILED,
                                 dateEpochMs = System.currentTimeMillis()
                             )
                         } else {
-                            // diff < 0: Liability decreases (e.g. from 550 to 0) -> Income debited into RM account (adds to Cr / repaid in RM manager)
                             Transaction(
                                 type = TransactionType.INCOME,
                                 amount = abs(diff),
                                 debitAccountId = targetAcc.id,
                                 creditAccountId = null,
-                                note = "RM Repayment Adjustment (Reconciliation)",
+                                referenceNo = matchedLabelRef,
+                                note = "${labelNotePrefix}RM Repayment Adjustment (Reconciliation)",
                                 payeeOrPayer = "${targetAcc.localizedName(languageMode)} Credit",
                                 status = TransactionStatus.RECONCILED,
                                 dateEpochMs = System.currentTimeMillis()
@@ -817,36 +856,35 @@ fun RmManagerScreen(
                         onSaveTransaction(adjustmentTx)
                     } else {
                         // Label Reconciliation in RM Others:
-                        // Only adjusts and reconciles this specific label (#targetEntity.name),
-                        // keeping other RM Others balances intact!
-                        val rmOthersAcc = allAccounts.firstOrNull { RmManagerHelper.isExcludedAccount(it) }
+                        // Uses exact matched label from previous entry and ONLY marks this reconciliation entry as RECONCILED
+                        val rmOthersAcc = targetEntity.account
+                            ?: allAccounts.firstOrNull { RmManagerHelper.isExcludedAccount(it) }
                             ?: allAccounts.firstOrNull { it.nameEn.contains("RM Others", ignoreCase = true) || it.nameBn.contains("আরএম অন্যান্য", ignoreCase = true) }
                             ?: allAccounts.firstOrNull()
 
                         val rmAccId = rmOthersAcc?.id
-                        val adjustmentTx = if (diff > 0) {
-                            // diff > 0: Liability increases -> Expense credited out of RM account
+                        val effectiveLabel = matchedLabelRef.ifBlank { targetEntity.name }
+                        val adjustmentTx = if (diff < 0) {
                             Transaction(
                                 type = TransactionType.EXPENSE,
                                 amount = abs(diff),
                                 debitAccountId = null,
                                 creditAccountId = rmAccId,
-                                referenceNo = targetEntity.name,
-                                note = "#${targetEntity.name} Reconcile Adjustment",
-                                payeeOrPayer = "${targetEntity.name} Debit",
+                                referenceNo = effectiveLabel,
+                                note = "#$effectiveLabel Reconcile Adjustment",
+                                payeeOrPayer = "$effectiveLabel Debit",
                                 status = TransactionStatus.RECONCILED,
                                 dateEpochMs = System.currentTimeMillis()
                             )
                         } else {
-                            // diff < 0: Liability decreases (repaid) -> Income debited into RM account
                             Transaction(
                                 type = TransactionType.INCOME,
                                 amount = abs(diff),
                                 debitAccountId = rmAccId,
                                 creditAccountId = null,
-                                referenceNo = targetEntity.name,
-                                note = "#${targetEntity.name} Repay Adjustment",
-                                payeeOrPayer = "${targetEntity.name} Credit",
+                                referenceNo = effectiveLabel,
+                                note = "#$effectiveLabel Repay Adjustment",
+                                payeeOrPayer = "$effectiveLabel Credit",
                                 status = TransactionStatus.RECONCILED,
                                 dateEpochMs = System.currentTimeMillis()
                             )
@@ -854,24 +892,18 @@ fun RmManagerScreen(
                         onSaveTransaction(adjustmentTx)
                     }
                     refreshTrigger++
+                    Toast.makeText(
+                        context,
+                        LanguageHelper.getString("reconcile_success", languageMode),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        if (languageMode == LanguageMode.BANGLA) "জের ইতিমধ্যেই মিলে আছে" else "Balance already matches",
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
-
-                // Also mark all existing transactions of this specific entity (account or label) as RECONCILED
-                val unreconciledTxs = targetEntity.allTransactions
-                    .map { it.transactionWithDetails.transaction }
-                    .filter { it.status != TransactionStatus.RECONCILED }
-
-                if (unreconciledTxs.isNotEmpty()) {
-                    val updated = unreconciledTxs.map { it.copy(status = TransactionStatus.RECONCILED) }
-                    onUpdateTransactions(updated)
-                    refreshTrigger++
-                }
-
-                Toast.makeText(
-                    context,
-                    LanguageHelper.getString("reconcile_success", languageMode),
-                    Toast.LENGTH_SHORT
-                ).show()
                 entityToReconcile = null
             }
         )
@@ -883,11 +915,13 @@ fun RmManagerScreen(
         RmSortFilterSheet(
             sortOption = selectedSortOption,
             statusFilter = selectedStatusFilter,
+            periodFilter = selectedPeriodFilter,
             hideZeroBalance = hideZeroBalance,
             hasActiveFilters = rmSpec.isActive(filterState),
             languageMode = languageMode,
             onSortChange = { updateFilterState(RmManagerFilterSpec.withSort(filterState, it)) },
             onStatusChange = { updateFilterState(RmManagerFilterSpec.withStatusFilter(filterState, it)) },
+            onPeriodChange = { updateFilterState(RmManagerFilterSpec.withPeriodFilter(filterState, it)) },
             onHideZeroChange = { updateFilterState(RmManagerFilterSpec.withHideZero(filterState, it)) },
             onMoreFilters = {
                 showSortFilterSheet = false
@@ -910,6 +944,7 @@ fun RmManagerScreen(
                 val cat = RmManagerFilterSpec.getCategory(candidateState)
                 val src = RmManagerFilterSpec.getSourceFilter(candidateState)
                 val st = RmManagerFilterSpec.getStatusFilter(candidateState)
+                val per = RmManagerFilterSpec.getPeriodFilter(candidateState)
                 val hz = RmManagerFilterSpec.getHideZero(candidateState)
                 val s = RmManagerFilterSpec.getSort(candidateState)
                 RmManagerHelper.computeRmManagerData(
@@ -923,6 +958,7 @@ fun RmManagerScreen(
                     excludeKeyword = filterConfig.excludeKeyword,
                     sourceFilter = src,
                     statusFilter = st,
+                    periodFilter = per,
                     hideZeroBalance = hz
                 ).allEntities.size
             },
@@ -945,10 +981,12 @@ private fun RmModernMainView(
     languageMode: LanguageMode,
     selectedSourceFilter: RmSourceFilter,
     selectedStatusFilter: RmStatusFilter,
+    selectedPeriodFilter: RmPeriodFilter,
     selectedSortOption: RmSortOption,
     hideZeroBalance: Boolean,
     onCycleSource: () -> Unit,
     onCycleStatus: () -> Unit,
+    onCyclePeriod: () -> Unit,
     onCycleSort: () -> Unit,
     onToggleHideZero: () -> Unit,
     onSelectEntity: (RmEntityBreakdown) -> Unit,
@@ -960,7 +998,7 @@ private fun RmModernMainView(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
-        // --- 1. Executive Hero Dashboard Card (Negative Liabilities) ---
+        // --- 1. Executive Hero Dashboard Card ---
         item {
             RmExecutiveHeroCard(
                 rmData = rmData,
@@ -968,24 +1006,18 @@ private fun RmModernMainView(
             )
         }
 
-        // --- 1.5. Analytics Graph Card (Liability & Repayment Trend) ---
-        item {
-            RmAnalyticsGraphCard(
-                rmData = rmData,
-                languageMode = languageMode
-            )
-        }
-
-        // --- 2. Compact Cycling Filter & Sort Bar: Source -> Status -> Sort -> Hide 0 ---
+        // --- 2. Compact Cycling Filter & Sort Bar: Source -> Status -> Period -> Sort -> Hide 0 ---
         item {
             RmQuickFilterBar(
                 sourceFilter = selectedSourceFilter,
                 statusFilter = selectedStatusFilter,
+                periodFilter = selectedPeriodFilter,
                 sortOption = selectedSortOption,
                 hideZeroBalance = hideZeroBalance,
                 languageMode = languageMode,
                 onCycleSource = onCycleSource,
                 onCycleStatus = onCycleStatus,
+                onCyclePeriod = onCyclePeriod,
                 onCycleSort = onCycleSort,
                 onToggleHideZero = onToggleHideZero,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -1015,7 +1047,7 @@ private fun RmModernMainView(
             }
         }
 
-        // --- 4. Entity Cards ---
+        // --- 4. Entity Cards (grouped by Month when sorted by Recent Activity) ---
         if (rmData.allEntities.isEmpty()) {
             item {
                 Card(
@@ -1060,6 +1092,31 @@ private fun RmModernMainView(
                     }
                 }
             }
+        } else if (selectedSortOption == RmSortOption.RECENT_ACTIVITY) {
+            val groupedByMonth = rmData.allEntities.groupBy {
+                RmManagerHelper.getMonthSectionKey(it.lastActivityEpochMs)
+            }.toSortedMap(compareByDescending { it })
+
+            groupedByMonth.forEach { (monthKey, entitiesInMonth) ->
+                val sampleTs = entitiesInMonth.firstOrNull()?.lastActivityEpochMs ?: 0L
+                val monthLabel = RmManagerHelper.getMonthSectionLabel(sampleTs, languageMode)
+                item(key = "month_header_$monthKey") {
+                    RmMonthSectionHeader(
+                        title = monthLabel,
+                        count = entitiesInMonth.size,
+                        languageMode = languageMode
+                    )
+                }
+                items(entitiesInMonth, key = { it.id }) { entity ->
+                    RmModernEntityCard(
+                        entity = entity,
+                        languageMode = languageMode,
+                        onClick = { onSelectEntity(entity) },
+                        onRepayClick = { onRepayEntity(entity) },
+                        onReconcileClick = { onReconcileEntity(entity) }
+                    )
+                }
+            }
         } else {
             items(rmData.allEntities, key = { it.id }) { entity ->
                 RmModernEntityCard(
@@ -1075,14 +1132,61 @@ private fun RmModernMainView(
 }
 
 @Composable
+private fun RmMonthSectionHeader(
+    title: String,
+    count: Int,
+    languageMode: LanguageMode
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.DateRange,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = title,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        ) {
+            Text(
+                text = if (languageMode == LanguageMode.BANGLA) "$count টি" else "$count",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun RmQuickFilterBar(
     sourceFilter: RmSourceFilter,
     statusFilter: RmStatusFilter,
+    periodFilter: RmPeriodFilter,
     sortOption: RmSortOption,
     hideZeroBalance: Boolean,
     languageMode: LanguageMode,
     onCycleSource: () -> Unit,
     onCycleStatus: () -> Unit,
+    onCyclePeriod: () -> Unit,
     onCycleSort: () -> Unit,
     onToggleHideZero: () -> Unit,
     modifier: Modifier = Modifier
@@ -1129,21 +1233,23 @@ private fun RmQuickFilterBar(
             onClick = onCycleSource
         )
 
-        // 2. Status Cycle: All -> Pending -> Settled -> All
+        // 2. Status Cycle: All -> Due -> Receivable -> Settled -> All
         val statusIcon = when (statusFilter) {
             RmStatusFilter.PENDING -> Icons.AutoMirrored.Filled.TrendingDown
+            RmStatusFilter.RECEIVABLE -> Icons.AutoMirrored.Filled.TrendingUp
             RmStatusFilter.SETTLED -> Icons.Default.CheckCircle
             RmStatusFilter.ALL -> Icons.Default.DoneAll
         }
         val statusLabel = when (statusFilter) {
-            RmStatusFilter.PENDING -> if (isBn) "বকেয়া" else "Pending"
+            RmStatusFilter.PENDING -> if (isBn) "বকেয়া" else "Due"
+            RmStatusFilter.RECEIVABLE -> if (isBn) "পাওনা" else "Receivable"
             RmStatusFilter.SETTLED -> if (isBn) "পরিশোধিত" else "Settled"
             RmStatusFilter.ALL -> if (isBn) "সব" else "All"
         }
-        val statusActiveColor = if (statusFilter == RmStatusFilter.PENDING) {
-            MaterialTheme.colorScheme.error
-        } else {
-            SolidPrimary
+        val statusActiveColor = when (statusFilter) {
+            RmStatusFilter.PENDING -> MaterialTheme.colorScheme.error
+            RmStatusFilter.RECEIVABLE -> SolidIncome
+            else -> SolidPrimary
         }
         RmCompactPill(
             icon = statusIcon,
@@ -1154,7 +1260,24 @@ private fun RmQuickFilterBar(
             onClick = onCycleStatus
         )
 
-        // 3. Sort Cycle (Combine 3): High -> Low -> Low -> High -> Most Repaid -> Recent -> A -> Z -> Z -> A -> High -> Low
+        // 3. Period Cycle: All Time -> This Month -> Previous Month -> Last 3 Months -> This Year -> All Time
+        val periodLabel = when (periodFilter) {
+            RmPeriodFilter.ALL_TIME -> if (isBn) "সব সময়" else "All Time"
+            RmPeriodFilter.THIS_MONTH -> if (isBn) "এই মাস" else "This Month"
+            RmPeriodFilter.PREVIOUS_MONTH -> if (isBn) "গত মাস" else "Prev Month"
+            RmPeriodFilter.LAST_3_MONTHS -> if (isBn) "গত ৩ মাস" else "3 Months"
+            RmPeriodFilter.THIS_YEAR -> if (isBn) "এই বছর" else "This Year"
+        }
+        RmCompactPill(
+            icon = Icons.Default.DateRange,
+            label = periodLabel,
+            isActive = periodFilter != RmPeriodFilter.ALL_TIME,
+            activeColor = SolidPrimary,
+            modifier = Modifier.testTag("rm_period_cycle_button"),
+            onClick = onCyclePeriod
+        )
+
+        // 4. Sort Cycle
         val sortIcon = when (sortOption) {
             RmSortOption.HIGHEST_DUE -> Icons.Default.ArrowDownward
             RmSortOption.LOWEST_DUE -> Icons.Default.ArrowUpward
@@ -1179,7 +1302,7 @@ private fun RmQuickFilterBar(
             onClick = onCycleSort
         )
 
-        // 4. Hide 0 Toggle
+        // 5. Hide 0 Toggle
         RmCompactPill(
             icon = if (hideZeroBalance) Icons.Default.VisibilityOff else Icons.Default.Visibility,
             label = if (isBn) "০ লুকান" else "Hide 0",
@@ -1306,22 +1429,32 @@ private fun RmExecutiveHeroCard(
 
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = if (rmData.totalOutstandingLiability > 0)
-                        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
-                    else
-                        SolidIncome.copy(alpha = 0.15f)
+                    color = when {
+                        rmData.totalOutstandingLiability > 0.001 -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
+                        rmData.totalReceivable > 0.001 -> SolidIncome.copy(alpha = 0.18f)
+                        else -> SolidIncome.copy(alpha = 0.15f)
+                    }
                 ) {
                     Text(
-                        text = if (rmData.totalOutstandingLiability > 0)
-                            "${rmData.pendingCount + rmData.partiallyRepaidCount} ${if (languageMode == LanguageMode.BANGLA) "টি বকেয়া" else "Pending"}"
-                        else
-                            if (languageMode == LanguageMode.BANGLA) "সব পরিশোধিত" else "All Settled",
+                        text = when {
+                            rmData.totalOutstandingLiability > 0.001 && rmData.totalReceivable > 0.001 ->
+                                if (languageMode == LanguageMode.BANGLA)
+                                    "${rmData.pendingCount + rmData.partiallyRepaidCount} বকেয়া • ${rmData.receivableCount} পাওনা"
+                                else
+                                    "${rmData.pendingCount + rmData.partiallyRepaidCount} Due • ${rmData.receivableCount} Rec."
+                            rmData.totalOutstandingLiability > 0.001 ->
+                                "${rmData.pendingCount + rmData.partiallyRepaidCount} ${if (languageMode == LanguageMode.BANGLA) "টি বকেয়া" else "Pending"}"
+                            rmData.totalReceivable > 0.001 ->
+                                "${rmData.receivableCount} ${if (languageMode == LanguageMode.BANGLA) "টি পাওনা" else "Receivable"}"
+                            else ->
+                                if (languageMode == LanguageMode.BANGLA) "সব পরিশোধিত" else "All Settled"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (rmData.totalOutstandingLiability > 0)
-                            MaterialTheme.colorScheme.onErrorContainer
-                        else
-                            SolidIncome,
+                        color = when {
+                            rmData.totalOutstandingLiability > 0.001 -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> SolidIncome
+                        },
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
@@ -1329,31 +1462,62 @@ private fun RmExecutiveHeroCard(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Negative Outstanding Liability (-৳ X,XXX)
+            // Primary Balance Row (Due Liability and/or Receivable)
             Row(
                 verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = if (rmData.totalOutstandingLiability > 0) "-৳" else "৳",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (rmData.totalOutstandingLiability > 0) MaterialTheme.colorScheme.error else SolidIncome,
-                    modifier = Modifier.padding(bottom = 2.dp, end = 3.dp)
-                )
-                Text(
-                    text = RmManagerHelper.formatAmount(rmData.totalOutstandingLiability),
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = if (rmData.totalOutstandingLiability > 0) MaterialTheme.colorScheme.error else SolidIncome
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (languageMode == LanguageMode.BANGLA) "পরিশোধ বাকি (জের)" else "due liability",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.outline,
-                    modifier = Modifier.padding(bottom = 3.dp)
-                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    val showReceivableAsMain = rmData.totalOutstandingLiability <= 0.001 && rmData.totalReceivable > 0.001
+                    Text(
+                        text = when {
+                            rmData.totalOutstandingLiability > 0.001 -> "-৳"
+                            showReceivableAsMain -> "+৳"
+                            else -> "৳"
+                        },
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (rmData.totalOutstandingLiability > 0.001) MaterialTheme.colorScheme.error else SolidIncome,
+                        modifier = Modifier.padding(bottom = 2.dp, end = 3.dp)
+                    )
+                    Text(
+                        text = RmManagerHelper.formatAmount(
+                            if (showReceivableAsMain) rmData.totalReceivable else rmData.totalOutstandingLiability
+                        ),
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (rmData.totalOutstandingLiability > 0.001) MaterialTheme.colorScheme.error else SolidIncome
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (showReceivableAsMain) {
+                            if (languageMode == LanguageMode.BANGLA) "পাওনা আছে" else "receivable"
+                        } else {
+                            if (languageMode == LanguageMode.BANGLA) "পরিশোধ বাকি (জের)" else "due liability"
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(bottom = 3.dp)
+                    )
+                }
+                if (rmData.totalOutstandingLiability > 0.001 && rmData.totalReceivable > 0.001) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = SolidIncome.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = if (languageMode == LanguageMode.BANGLA)
+                                "পাওনা: +৳${RmManagerHelper.formatAmount(rmData.totalReceivable)}"
+                            else
+                                "Rec: +৳${RmManagerHelper.formatAmount(rmData.totalReceivable)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SolidIncome,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1583,6 +1747,31 @@ private fun RmModernEntityCard(
 
                 // Status Badge
                 when (entity.status) {
+                    RmRepaymentStatus.RECEIVABLE -> {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SolidIncome.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                                    contentDescription = null,
+                                    tint = SolidIncome,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = if (languageMode == LanguageMode.BANGLA) "পাওনা আছে" else "Receivable",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SolidIncome
+                                )
+                            }
+                        }
+                    }
                     RmRepaymentStatus.SETTLED -> {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -1919,27 +2108,27 @@ private fun RmModernDetailView(
                         // Status Badge
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = when {
-                                entity.netBalance > 0.001 -> SolidIncome.copy(alpha = 0.18f)
-                                entity.status == RmRepaymentStatus.SETTLED -> SolidIncome.copy(alpha = 0.15f)
-                                entity.status == RmRepaymentStatus.PARTIALLY_REPAID -> Color(0xFFFFF3E0)
-                                else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
+                            color = when (entity.status) {
+                                RmRepaymentStatus.RECEIVABLE -> SolidIncome.copy(alpha = 0.18f)
+                                RmRepaymentStatus.SETTLED -> SolidIncome.copy(alpha = 0.15f)
+                                RmRepaymentStatus.PARTIALLY_REPAID -> Color(0xFFFFF3E0)
+                                RmRepaymentStatus.UNPAID -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f)
                             }
                         ) {
                             Text(
-                                text = when {
-                                    entity.netBalance > 0.001 -> if (languageMode == LanguageMode.BANGLA) "অগ্রিম (সম্পদ)" else "Advance (Asset)"
-                                    entity.status == RmRepaymentStatus.SETTLED -> LanguageHelper.getString("fully_settled", languageMode)
-                                    entity.status == RmRepaymentStatus.PARTIALLY_REPAID -> "${(entity.repaymentProgressPercent * 100).toInt()}% ${if (languageMode == LanguageMode.BANGLA) "পরিশোধ" else "Repaid"}"
-                                    else -> if (languageMode == LanguageMode.BANGLA) "বকেয়া" else "Pending"
+                                text = when (entity.status) {
+                                    RmRepaymentStatus.RECEIVABLE -> if (languageMode == LanguageMode.BANGLA) "পাওনা আছে" else "Receivable"
+                                    RmRepaymentStatus.SETTLED -> LanguageHelper.getString("fully_settled", languageMode)
+                                    RmRepaymentStatus.PARTIALLY_REPAID -> "${(entity.repaymentProgressPercent * 100).toInt()}% ${if (languageMode == LanguageMode.BANGLA) "পরিশোধ" else "Repaid"}"
+                                    RmRepaymentStatus.UNPAID -> if (languageMode == LanguageMode.BANGLA) "বকেয়া" else "Pending"
                                 },
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = when {
-                                    entity.netBalance > 0.001 -> SolidIncome
-                                    entity.status == RmRepaymentStatus.SETTLED -> SolidIncome
-                                    entity.status == RmRepaymentStatus.PARTIALLY_REPAID -> Color(0xFFE65100)
-                                    else -> MaterialTheme.colorScheme.onErrorContainer
+                                color = when (entity.status) {
+                                    RmRepaymentStatus.RECEIVABLE -> SolidIncome
+                                    RmRepaymentStatus.SETTLED -> SolidIncome
+                                    RmRepaymentStatus.PARTIALLY_REPAID -> Color(0xFFE65100)
+                                    RmRepaymentStatus.UNPAID -> MaterialTheme.colorScheme.onErrorContainer
                                 },
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
@@ -1969,9 +2158,11 @@ private fun RmModernDetailView(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (entity.netBalance > 0.001) {
-                                if (languageMode == LanguageMode.BANGLA) "বর্তমান জের (অগ্রিম সম্পদ)" else "Current Balance (Advance Asset)"
+                                if (languageMode == LanguageMode.BANGLA) "বর্তমান জের (পাওনা)" else "Current Balance (Receivable)"
+                            } else if (entity.netBalance < -0.001) {
+                                if (languageMode == LanguageMode.BANGLA) "বর্তমান জের (বকেয়া)" else "Current Balance (Due)"
                             } else {
-                                if (languageMode == LanguageMode.BANGLA) "বর্তমান জের (বকেয়া)" else "Current Balance (Jer)"
+                                if (languageMode == LanguageMode.BANGLA) "বর্তমান জের (পরিশোধিত)" else "Current Balance (Settled)"
                             },
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.outline,
@@ -2377,13 +2568,27 @@ private fun RmModernDetailView(
                     )
                 }
             } else {
-                items(displayedTransactions, key = { "tx_${it.transactionWithDetails.transaction.id}_${it.isDebit}" }) { item ->
-                    RmTimelineCard(
-                        item = item,
-                        languageMode = languageMode,
-                        onClick = { onTransactionClick(item.transactionWithDetails.transaction) },
-                        onLongClick = { onQuickReconcileTransaction(item.transactionWithDetails.transaction) }
-                    )
+                val groupedTxs = displayedTransactions.groupBy {
+                    RmManagerHelper.getMonthSectionKey(it.dateEpochMs)
+                }.toSortedMap(compareByDescending { it })
+
+                groupedTxs.forEach { (monthKey, txsInMonth) ->
+                    val sampleTs = txsInMonth.firstOrNull()?.dateEpochMs ?: 0L
+                    item(key = "tx_month_${timelineFilter}_$monthKey") {
+                        RmMonthSectionHeader(
+                            title = RmManagerHelper.getMonthSectionLabel(sampleTs, languageMode),
+                            count = txsInMonth.size,
+                            languageMode = languageMode
+                        )
+                    }
+                    items(txsInMonth, key = { "tx_${it.transactionWithDetails.transaction.id}_${it.isDebit}" }) { item ->
+                        RmTimelineCard(
+                            item = item,
+                            languageMode = languageMode,
+                            onClick = { onTransactionClick(item.transactionWithDetails.transaction) },
+                            onLongClick = { onQuickReconcileTransaction(item.transactionWithDetails.transaction) }
+                        )
+                    }
                 }
             }
         }
@@ -2394,6 +2599,7 @@ private fun RmModernDetailView(
  * Side-by-Side Khatian Ledger Table (খতিয়ানের জের পদ্ধতি).
  * Compact columns: Date (mini date, oldest first) | Dr/Cr | Debit Amount | Credit Amount | Balance
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RmKhatianLedgerTable(
     entity: RmEntityBreakdown,
@@ -2496,9 +2702,14 @@ private fun RmKhatianLedgerTable(
                     Row(
                         modifier = Modifier
                             .background(rowBg)
-                            .clickable {
-                                row.transactionItem?.let { onTransactionClick(it.transactionWithDetails.transaction) }
-                            }
+                            .combinedClickable(
+                                onClick = {
+                                    row.transactionItem?.let { onTransactionClick(it.transactionWithDetails.transaction) }
+                                },
+                                onLongClick = {
+                                    row.transactionItem?.let { onQuickReconcile(it.transactionWithDetails.transaction) }
+                                }
+                            )
                             .padding(vertical = 7.dp, horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -2642,6 +2853,7 @@ private fun RmKhatianLedgerTable(
 /**
  * Timeline Card for individual transactions.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RmTimelineCard(
     item: RmTransactionItem,
@@ -2653,7 +2865,10 @@ private fun RmTimelineCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clickable(onClick = onClick),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surface
@@ -2758,15 +2973,25 @@ private fun RmTimelineCard(
 @Composable
 private fun RmEntityReconcileBottomSheet(
     entity: RmEntityBreakdown,
-    currentOutstandingLiability: Double,
+    currentNetBalance: Double,
     languageMode: LanguageMode,
     onDismiss: () -> Unit,
-    onConfirm: (targetRemainingLiability: Double) -> Unit
+    onConfirm: (targetNetBalance: Double) -> Unit
 ) {
+    val isBn = languageMode == LanguageMode.BANGLA
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // isPayable == true means negative net balance (-৳, I owe them)
+    // isPayable == false means positive net balance (+৳, they owe me)
+    var isPayable by remember { mutableStateOf(currentNetBalance <= 0.001) }
     var amountInput by remember { mutableStateOf("") }
-    val parsedAmount = abs(amountInput.trim().replace(",", "").toDoubleOrNull() ?: 0.0)
-    val diff = parsedAmount - currentOutstandingLiability
+    val parsedAbsAmount = abs(amountInput.trim().replace(",", "").toDoubleOrNull() ?: 0.0)
+    val targetSignedBalance = when {
+        amountInput.isBlank() || parsedAbsAmount < 0.001 -> 0.0
+        isPayable -> -parsedAbsAmount
+        else -> parsedAbsAmount
+    }
+    val diff = targetSignedBalance - currentNetBalance
+    val matchedLabel = remember(entity) { RmManagerHelper.resolveReconcileReferenceNo(entity) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2796,47 +3021,85 @@ private fun RmEntityReconcileBottomSheet(
                         text = if (entity.isAccount) {
                             "${LanguageHelper.getString("reconcile_account", languageMode)} - ${entity.name}"
                         } else {
-                            if (languageMode == LanguageMode.BANGLA) "লেবেল মিলকরণ - #${entity.name}" else "Reconcile Label - #${entity.name}"
+                            if (isBn) "লেবেল মিলকরণ - #$matchedLabel" else "Reconcile Label - #$matchedLabel"
                         },
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    if (!entity.isAccount) {
-                        Text(
-                            text = if (languageMode == LanguageMode.BANGLA)
-                                "শুধুমাত্র #${entity.name} লেবেলের বকেয়া সমন্বয় ও মিলকরণ হবে"
+                    Text(
+                        text = if (matchedLabel.isNotBlank()) {
+                            if (isBn)
+                                "শুধুমাত্র এই নতুন এন্ট্রিটি মিলকৃত হবে (লেবেল: #$matchedLabel)"
                             else
-                                "Only #${entity.name} label balance & transactions will be reconciled",
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
+                                "Only this adjustment entry will be marked Reconciled (Label: #$matchedLabel)"
+                        } else {
+                            if (isBn)
+                                "শুধুমাত্র এই নতুন সমন্বয় এন্ট্রিটি মিলকৃত (Reconciled) হবে"
+                            else
+                                "Only this new adjustment entry will be marked Reconciled"
+                        },
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Current Outstanding Liability
+            // Current Signed Net Balance
             Text(
-                text = LanguageHelper.getString("total_resting_liability", languageMode),
+                text = when {
+                    currentNetBalance < -0.001 -> if (isBn) "বর্তমান বকেয়া জের (দেনা)" else "Current Balance (Due)"
+                    currentNetBalance > 0.001 -> if (isBn) "বর্তমান পাওনা জের" else "Current Balance (Receivable)"
+                    else -> if (isBn) "বর্তমান জের" else "Current Balance"
+                },
                 fontSize = 12.5.sp,
                 color = MaterialTheme.colorScheme.outline,
                 fontWeight = FontWeight.Medium
             )
             Text(
-                text = "-৳ ${RmManagerHelper.formatAmount(currentOutstandingLiability)}",
+                text = RmManagerHelper.formatSignedLiabilityAmount(currentNetBalance),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = if (currentOutstandingLiability > 0) MaterialTheme.colorScheme.error else SolidIncome
+                color = if (currentNetBalance < -0.001) MaterialTheme.colorScheme.error else SolidIncome
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // New Remaining Due Input
+            // Direction toggle (Due / Payable vs Receivable)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = isPayable,
+                    onClick = { isPayable = true },
+                    label = { Text(if (isBn) "বকেয়া / দেনা (-)" else "Due / Payable (-)") },
+                    modifier = Modifier.weight(1f),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.errorContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                )
+                FilterChip(
+                    selected = !isPayable,
+                    onClick = { isPayable = false },
+                    label = { Text(if (isBn) "পাওনা (+)" else "Receivable (+)") },
+                    modifier = Modifier.weight(1f),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = SolidIncome.copy(alpha = 0.18f),
+                        selectedLabelColor = SolidIncome
+                    )
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // New Balance Input
             Text(
-                text = if (languageMode == LanguageMode.BANGLA) "প্রকৃত বকেয়া দেনা লিখুন (New Ending Due)" else "Actual Outstanding Due (New Balance)",
+                text = if (isBn) "প্রকৃত বর্তমান জের লিখুন (খালি রাখলে 0)" else "Actual Ending Balance (blank = 0)",
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
@@ -2847,7 +3110,7 @@ private fun RmEntityReconcileBottomSheet(
                 value = amountInput,
                 onValueChange = { amountInput = it },
                 placeholder = { Text("0.00") },
-                prefix = { Text("৳ ", fontWeight = FontWeight.Bold) },
+                prefix = { Text(if (isPayable) "-৳ " else "+৳ ", fontWeight = FontWeight.Bold) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(12.dp),
@@ -2857,16 +3120,16 @@ private fun RmEntityReconcileBottomSheet(
             if (abs(diff) >= 0.01) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = if (diff > 0) {
-                        if (languageMode == LanguageMode.BANGLA)
-                            "৳ ${RmManagerHelper.formatAmount(diff)} পরিমাণের একটি দেনা বৃদ্ধি সমন্বয় তৈরি করা হবে"
+                    text = if (diff < 0) {
+                        if (isBn)
+                            "৳ ${RmManagerHelper.formatAmount(abs(diff))} পরিমাণের একটি দেনা বৃদ্ধি/পাওনা হ্রাস সমন্বয় তৈরি হবে"
                         else
-                            "An adjustment of ৳ ${RmManagerHelper.formatAmount(diff)} will increase liability"
+                            "An adjustment of ৳ ${RmManagerHelper.formatAmount(abs(diff))} (Debit) will be created"
                     } else {
-                        if (languageMode == LanguageMode.BANGLA)
-                            "৳ ${RmManagerHelper.formatAmount(abs(diff))} পরিমাণের একটি পরিশোধ সমন্বয় তৈরি করা হবে"
+                        if (isBn)
+                            "৳ ${RmManagerHelper.formatAmount(abs(diff))} পরিমাণের একটি পরিশোধ/পাওনা বৃদ্ধি সমন্বয় তৈরি হবে"
                         else
-                            "An adjustment of ৳ ${RmManagerHelper.formatAmount(abs(diff))} will be recorded as repayment"
+                            "An adjustment of ৳ ${RmManagerHelper.formatAmount(abs(diff))} (Credit) will be created"
                     },
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.primary
@@ -2883,19 +3146,16 @@ private fun RmEntityReconcileBottomSheet(
                 OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(46.dp)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Text(LanguageHelper.getString("cancel", languageMode).ifEmpty { "Cancel" })
                 }
 
                 Button(
-                    onClick = {
-                        val target = if (amountInput.isBlank()) 0.0 else parsedAmount
-                        onConfirm(target)
-                    },
+                    onClick = { onConfirm(targetSignedBalance) },
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SolidIncome),
-                    modifier = Modifier.weight(1f).height(46.dp)
+                    modifier = Modifier.weight(1f).height(48.dp)
                 ) {
                     Text(
                         text = LanguageHelper.getString("save", languageMode).ifEmpty { "Reconcile" },
@@ -2914,209 +3174,4 @@ private fun copyToClipboard(context: Context, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     val clip = ClipData.newPlainText("Resting Money Statement", text)
     clipboard.setPrimaryClip(clip)
-}
-
-/**
- * Visual Analytics Bar Graph Card showing monthly RM Borrowed vs Repaid trends.
- */
-@Composable
-private fun RmAnalyticsGraphCard(
-    rmData: RmManagerHelper.RmManagerScreenData,
-    languageMode: LanguageMode,
-    modifier: Modifier = Modifier
-) {
-    val bars = rmData.monthlyBars
-    if (bars.isEmpty()) return
-
-    val positiveGreen = Color(0xFF2E7D32)
-    val negativeRed = Color(0xFFD32F2F)
-
-    var isExpanded by remember { mutableStateOf(true) }
-
-    val hasAnyActivity = remember(bars) {
-        bars.any { it.borrowed > 0 || it.repaid > 0 }
-    }
-
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .testTag("rm_analytics_graph_card")
-    ) {
-        Column(
-            modifier = Modifier
-                .padding(14.dp)
-                .fillMaxWidth()
-        ) {
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { isExpanded = !isExpanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BarChart,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Column {
-                        Text(
-                            text = if (languageMode == LanguageMode.BANGLA) "দায় ও পরিশোধ ট্রেন্ড" else "Liability & Repayment Trend",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (languageMode == LanguageMode.BANGLA) "গত ৬ মাসের আরএম লেনদেন প্রবাহ" else "Last 6 months RM monthly activity",
-                            fontSize = 10.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    // Mini Legend
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(negativeRed))
-                            Text(if (languageMode == LanguageMode.BANGLA) "দায়" else "Due", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(positiveGreen))
-                            Text(if (languageMode == LanguageMode.BANGLA) "পরিশোধ" else "Repaid", fontSize = 9.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-
-                    IconButton(
-                        onClick = { isExpanded = !isExpanded },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Toggle graph",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = isExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                ) {
-                    if (!hasAnyActivity) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(70.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (languageMode == LanguageMode.BANGLA) "বিগত ৬ মাসে কোনো আরএম লেনদেন নেই" else "No RM activity in the past 6 months",
-                                fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.outline
-                            )
-                        }
-                    } else {
-                        val maxVal = remember(bars) {
-                            val m = bars.maxOfOrNull { bar -> kotlin.math.max(bar.borrowed, bar.repaid) } ?: 100.0
-                            if (m <= 0.0) 100.0 else m
-                        }
-
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(88.dp)
-                                .padding(vertical = 2.dp)
-                        ) {
-                            val barCount = bars.size
-                            val barWidth = (size.width / (barCount * 3.2f)).coerceAtMost(16.dp.toPx())
-                            val groupSpacing = size.width / barCount
-                            val chartHeight = size.height - 16.dp.toPx()
-
-                            // Base horizontal line
-                            drawLine(
-                                color = Color.LightGray.copy(alpha = 0.4f),
-                                start = Offset(0f, chartHeight),
-                                end = Offset(size.width, chartHeight),
-                                strokeWidth = 1.dp.toPx()
-                            )
-
-                            bars.forEachIndexed { idx, bar ->
-                                val groupCenter = idx * groupSpacing + groupSpacing / 2f
-
-                                // Borrowed / Liability Bar (Red)
-                                val borrowedH = ((bar.borrowed / maxVal) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                                if (borrowedH > 0f) {
-                                    drawRoundRect(
-                                        color = negativeRed,
-                                        topLeft = Offset(groupCenter - barWidth - 1.5.dp.toPx(), chartHeight - borrowedH),
-                                        size = Size(barWidth, borrowedH),
-                                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                                    )
-                                }
-
-                                // Repaid Bar (Green)
-                                val repaidH = ((bar.repaid / maxVal) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                                if (repaidH > 0f) {
-                                    drawRoundRect(
-                                        color = positiveGreen,
-                                        topLeft = Offset(groupCenter + 1.5.dp.toPx(), chartHeight - repaidH),
-                                        size = Size(barWidth, repaidH),
-                                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-                                    )
-                                }
-                            }
-                        }
-
-                        // Bar Labels (Month names)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceAround
-                        ) {
-                            bars.forEach { bar ->
-                                Text(
-                                    text = bar.label,
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontWeight = FontWeight.Medium,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
