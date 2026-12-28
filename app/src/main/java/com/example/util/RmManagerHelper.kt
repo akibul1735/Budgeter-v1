@@ -193,12 +193,17 @@ object RmManagerHelper {
     }
 
     enum class RmTermType {
+        NONE,
         SHORT,
         LONG;
 
         companion object {
             fun fromString(value: String?): RmTermType {
-                return if (value.equals("LONG", ignoreCase = true)) LONG else SHORT
+                return when {
+                    value.equals("LONG", ignoreCase = true) -> LONG
+                    value.equals("NONE", ignoreCase = true) -> NONE
+                    else -> SHORT
+                }
             }
         }
     }

@@ -408,7 +408,15 @@ fun AddEditTransactionSheet(
 
     var termType by remember {
         mutableStateOf(
-            if (existingTransaction?.termType.equals("LONG", ignoreCase = true)) "LONG" else "SHORT"
+            when {
+                existingTransaction != null -> when {
+                    existingTransaction.termType.equals("LONG", ignoreCase = true) -> "LONG"
+                    existingTransaction.termType.equals("NONE", ignoreCase = true) -> "NONE"
+                    else -> "SHORT"
+                }
+                defaultType == TransactionType.TRANSFER -> "NONE"
+                else -> "SHORT"
+            }
         )
     }
 
@@ -2626,7 +2634,7 @@ fun AddEditTransactionSheet(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             )
 
-                            // Short / Long Period Selector (Only when enabled in Settings & involves RM / Liability)
+                            // None / Short / Long Period Selector (All Transfers, plus RM / Liability transactions)
                             val involvesRmOrLiability = remember(
                                 txType, debitAccountId, creditAccountId, labelTag, note, accounts, rmConfig.includeKeyword, rmConfig.excludeKeyword, existingTransaction
                             ) {
@@ -2649,8 +2657,13 @@ fun AddEditTransactionSheet(
                                     combinedText.contains("#আরএম", ignoreCase = true)
                                 hasAccMatch || hasRmTag || existingTransaction?.termType.equals("LONG", ignoreCase = true)
                             }
-                            if (rmConfig.enableShortLongPeriod && involvesRmOrLiability) {
+                            if (rmConfig.enableShortLongPeriod && (txType == TransactionType.TRANSFER || involvesRmOrLiability)) {
                                 val isBn = languageMode == LanguageMode.BANGLA
+                                val iconTint = when (termType) {
+                                    "LONG" -> MaterialTheme.colorScheme.tertiary
+                                    "SHORT" -> SolidPrimary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -2666,7 +2679,7 @@ fun AddEditTransactionSheet(
                                         Icon(
                                             imageVector = Icons.Default.AccessTime,
                                             contentDescription = null,
-                                            tint = if (termType == "LONG") MaterialTheme.colorScheme.tertiary else SolidPrimary,
+                                            tint = iconTint,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Text(
@@ -2681,9 +2694,34 @@ fun AddEditTransactionSheet(
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
                                             .padding(3.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        val isShort = termType != "LONG"
+                                        val isNone = termType == "NONE"
+                                        val isShort = termType == "SHORT"
+                                        val isLong = termType == "LONG"
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isNone) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                            shadowElevation = if (isNone) 1.dp else 0.dp,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { termType = "NONE" }
+                                                .testTag("tx_term_none_btn")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 10.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isBn) "নেই" else "None",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (isNone) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isNone) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color = if (isShort) SolidPrimary else Color.Transparent,
@@ -2696,11 +2734,11 @@ fun AddEditTransactionSheet(
                                         ) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                                modifier = Modifier.padding(horizontal = 10.dp)
                                             ) {
                                                 Text(
-                                                    text = if (isBn) "স্বল্প (Short)" else "Short",
-                                                    fontSize = 12.sp,
+                                                    text = if (isBn) "স্বল্প" else "Short",
+                                                    fontSize = 11.5.sp,
                                                     fontWeight = if (isShort) FontWeight.Bold else FontWeight.Medium,
                                                     color = if (isShort) Color.White else MaterialTheme.colorScheme.onSurface
                                                 )
@@ -2708,7 +2746,7 @@ fun AddEditTransactionSheet(
                                         }
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = if (!isShort) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                                            color = if (isLong) MaterialTheme.colorScheme.tertiary else Color.Transparent,
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .height(34.dp)
@@ -2718,13 +2756,13 @@ fun AddEditTransactionSheet(
                                         ) {
                                             Box(
                                                 contentAlignment = Alignment.Center,
-                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                                modifier = Modifier.padding(horizontal = 10.dp)
                                             ) {
                                                 Text(
-                                                    text = if (isBn) "দীর্ঘ (Long)" else "Long",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (!isShort) FontWeight.Bold else FontWeight.Medium,
-                                                    color = if (!isShort) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
+                                                    text = if (isBn) "দীর্ঘ" else "Long",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = if (isLong) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isLong) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
                                                 )
                                             }
                                         }

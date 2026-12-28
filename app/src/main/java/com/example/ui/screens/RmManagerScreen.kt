@@ -679,14 +679,26 @@ fun RmManagerScreen(
                         onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, amount, termStr)
                     },
                     onToggleItemTerm = { tx ->
-                        val nextTerm = if (tx.termType.equals("LONG", ignoreCase = true)) "SHORT" else "LONG"
+                        val nextTerm = when {
+                            tx.termType.equals("LONG", ignoreCase = true) -> "NONE"
+                            tx.termType.equals("NONE", ignoreCase = true) -> "SHORT"
+                            else -> "LONG"
+                        }
                         onSaveTransaction(tx.copy(termType = nextTerm))
                         coroutineScope.launch {
                             snackbarHostState.showSnackbar(
                                 if (languageMode == LanguageMode.BANGLA) {
-                                    if (nextTerm == "LONG") "দীর্ঘমেয়াদি (Long) হিসেবে চিহ্নিত হয়েছে" else "স্বল্পমেয়াদি (Short) হিসেবে চিহ্নিত হয়েছে"
+                                    when (nextTerm) {
+                                        "LONG" -> "দীর্ঘমেয়াদি (Long) হিসেবে চিহ্নিত হয়েছে"
+                                        "NONE" -> "মেয়াদ সরানো হয়েছে (None)"
+                                        else -> "স্বল্পমেয়াদি (Short) হিসেবে চিহ্নিত হয়েছে"
+                                    }
                                 } else {
-                                    if (nextTerm == "LONG") "Marked as Long Period" else "Marked as Short Period"
+                                    when (nextTerm) {
+                                        "LONG" -> "Marked as Long Period"
+                                        "NONE" -> "Period cleared (None)"
+                                        else -> "Marked as Short Period"
+                                    }
                                 }
                             )
                         }
@@ -3196,8 +3208,11 @@ private fun RmTimelineCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val isLong = item.termType == RmTermType.LONG
-    val termTint = if (isLong) MaterialTheme.colorScheme.tertiary else SolidPrimary
+    val termTint = when (item.termType) {
+        RmTermType.LONG -> MaterialTheme.colorScheme.tertiary
+        RmTermType.SHORT -> SolidPrimary
+        RmTermType.NONE -> MaterialTheme.colorScheme.outline
+    }
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -3276,10 +3291,10 @@ private fun RmTimelineCard(
                                     .testTag("rm_timeline_term_badge_${item.transactionWithDetails.transaction.id}")
                             ) {
                                 Text(
-                                    text = if (isLong) {
-                                        if (languageMode == LanguageMode.BANGLA) "দীর্ঘ" else "Long"
-                                    } else {
-                                        if (languageMode == LanguageMode.BANGLA) "স্বল্প" else "Short"
+                                    text = when (item.termType) {
+                                        RmTermType.LONG -> if (languageMode == LanguageMode.BANGLA) "দীর্ঘ" else "Long"
+                                        RmTermType.SHORT -> if (languageMode == LanguageMode.BANGLA) "স্বল্প" else "Short"
+                                        RmTermType.NONE -> if (languageMode == LanguageMode.BANGLA) "নেই" else "None"
                                     },
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
