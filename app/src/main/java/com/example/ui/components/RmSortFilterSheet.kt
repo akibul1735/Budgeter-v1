@@ -59,6 +59,7 @@ import com.example.util.RmManagerHelper.RmPeriodFilter
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
 import com.example.util.RmManagerHelper.RmStatusFilter
+import com.example.util.RmManagerHelper.RmTermFilter
 
 /**
  * Bottom "Sort & filter" sheet for RM Manager matching AccountsSortFilterSheet style:
@@ -73,12 +74,16 @@ fun RmSortFilterSheet(
     sortOption: RmSortOption,
     statusFilter: RmStatusFilter,
     periodFilter: RmPeriodFilter = RmPeriodFilter.ALL_TIME,
+    termFilter: RmTermFilter = RmTermFilter.ALL,
+    shortLongEnabled: Boolean = true,
     hideZeroBalance: Boolean,
     hasActiveFilters: Boolean,
     languageMode: LanguageMode,
     onSortChange: (RmSortOption) -> Unit,
     onStatusChange: (RmStatusFilter) -> Unit,
     onPeriodChange: (RmPeriodFilter) -> Unit = {},
+    onTermChange: (RmTermFilter) -> Unit = {},
+    onShortLongEnabledChange: (Boolean) -> Unit = {},
     onHideZeroChange: (Boolean) -> Unit,
     onMoreFilters: () -> Unit,
     onClearFilters: () -> Unit,
@@ -238,17 +243,72 @@ fun RmSortFilterSheet(
                 )
             }
 
+            if (shortLongEnabled) {
+                // ---------- Term (Short / Long) ----------
+                RmSheetSectionLabel(if (isBn) "মেয়াদ (স্বল্প / দীর্ঘ)" else "Period Term")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.ALL,
+                        label = if (isBn) "সব" else "All",
+                        tag = "rm_term_all",
+                        onClick = { onTermChange(RmTermFilter.ALL) }
+                    )
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.SHORT,
+                        label = if (isBn) "স্বল্প (Short)" else "Short",
+                        tag = "rm_term_short",
+                        onClick = { onTermChange(RmTermFilter.SHORT) }
+                    )
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.LONG,
+                        label = if (isBn) "দীর্ঘ (Long)" else "Long",
+                        tag = "rm_term_long",
+                        onClick = { onTermChange(RmTermFilter.LONG) }
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp)
+                    .height(52.dp)
+                    .testTag("rm_filter_short_long_toggle"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isBn) "স্বল্প/দীর্ঘ মেয়াদ সিস্টেম" else "Short / Long Period Split",
+                    modifier = Modifier.weight(1f),
+                    fontSize = 14.5.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Switch(
+                    checked = shortLongEnabled,
+                    onCheckedChange = onShortLongEnabledChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = SolidPrimary)
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
                     .testTag("rm_filter_hide_zero"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = LanguageHelper.getString("exclude_zero_balance", languageMode),
                     modifier = Modifier.weight(1f),
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Switch(
@@ -324,6 +384,7 @@ fun RmSortFilterSheet(
 fun RmMoreFilterSheet(
     filterState: FilterState,
     languageMode: LanguageMode,
+    shortLongEnabled: Boolean = true,
     resultCountProvider: (FilterState) -> Int,
     onApply: (FilterState) -> Unit,
     onDismiss: () -> Unit
@@ -335,6 +396,7 @@ fun RmMoreFilterSheet(
     val sourceFilter = RmManagerFilterSpec.getSourceFilter(draftState)
     val statusFilter = RmManagerFilterSpec.getStatusFilter(draftState)
     val periodFilter = RmManagerFilterSpec.getPeriodFilter(draftState)
+    val termFilter = RmManagerFilterSpec.getTermFilter(draftState)
     val categoryFilter = RmManagerFilterSpec.getCategory(draftState)
     val sortOption = RmManagerFilterSpec.getSort(draftState)
     val hideZeroBalance = RmManagerFilterSpec.getHideZero(draftState)
@@ -489,6 +551,41 @@ fun RmMoreFilterSheet(
                     tag = "rm_more_period_this_year",
                     onClick = { draftState = RmManagerFilterSpec.withPeriodFilter(draftState, RmPeriodFilter.THIS_YEAR) }
                 )
+            }
+
+            if (shortLongEnabled) {
+                // ---------- 2.7. Term (Short / Long) ----------
+                RmSheetSectionLabel(if (isBn) "মেয়াদ (স্বল্প / দীর্ঘ)" else "Period term")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.ALL,
+                        label = if (isBn) "সব" else "All",
+                        tag = "rm_more_term_all",
+                        onClick = { draftState = RmManagerFilterSpec.withTermFilter(draftState, RmTermFilter.ALL) }
+                    )
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.SHORT,
+                        label = if (isBn) "স্বল্প (Short)" else "Short",
+                        tag = "rm_more_term_short",
+                        onClick = { draftState = RmManagerFilterSpec.withTermFilter(draftState, RmTermFilter.SHORT) }
+                    )
+                    RmStatusSegment(
+                        modifier = Modifier.weight(1f),
+                        selected = termFilter == RmTermFilter.LONG,
+                        label = if (isBn) "দীর্ঘ (Long)" else "Long",
+                        tag = "rm_more_term_long",
+                        onClick = { draftState = RmManagerFilterSpec.withTermFilter(draftState, RmTermFilter.LONG) }
+                    )
+                }
             }
 
             // ---------- 3. Additional Qualifiers ----------

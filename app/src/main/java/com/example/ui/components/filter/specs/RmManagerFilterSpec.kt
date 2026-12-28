@@ -30,6 +30,7 @@ import com.example.util.RmManagerHelper.RmPeriodFilter
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
 import com.example.util.RmManagerHelper.RmStatusFilter
+import com.example.util.RmManagerHelper.RmTermFilter
 
 /**
  * Filter specification for RmManagerScreen.
@@ -45,6 +46,7 @@ object RmManagerFilterSpec {
     const val FIELD_SOURCE = "source"
     const val FIELD_STATUS = "status"
     const val FIELD_PERIOD = "period"
+    const val FIELD_TERM = "term"
     const val FIELD_HIDE_ZERO = "hide_zero"
     const val FIELD_CATEGORY = "category"
     const val FIELD_SORT = "sort"
@@ -66,6 +68,11 @@ object RmManagerFilterSpec {
     const val PERIOD_PREVIOUS_MONTH = "previous_month"
     const val PERIOD_LAST_3_MONTHS = "last_3_months"
     const val PERIOD_THIS_YEAR = "this_year"
+
+    // Term Condition IDs
+    const val TERM_ALL = "all"
+    const val TERM_SHORT = "short"
+    const val TERM_LONG = "long"
 
     // Hide Zero Condition ID
     const val HIDE_ZERO_ID = "hide_zero"
@@ -150,6 +157,18 @@ object RmManagerFilterSpec {
                         FilterCondition(PERIOD_PREVIOUS_MONTH, "Previous Month", "গত মাস", icon = Icons.Default.DateRange, group = "period"),
                         FilterCondition(PERIOD_LAST_3_MONTHS, "Last 3 Months", "গত ৩ মাস", icon = Icons.Default.DateRange, group = "period"),
                         FilterCondition(PERIOD_THIS_YEAR, "This Year", "এই বছর", icon = Icons.Default.DateRange, group = "period")
+                    )
+                ),
+                FilterField.ToggleGroupField(
+                    id = FIELD_TERM,
+                    titleEn = "Period Term",
+                    titleBn = "মেয়াদ",
+                    icon = Icons.Default.Timeline,
+                    defaultConditionIds = setOf(TERM_ALL),
+                    conditions = listOf(
+                        FilterCondition(TERM_ALL, "All Terms", "সব মেয়াদ", icon = Icons.Default.Layers, group = "term"),
+                        FilterCondition(TERM_SHORT, "Short Period", "স্বল্পমেয়াদি", icon = Icons.Default.Timeline, group = "term"),
+                        FilterCondition(TERM_LONG, "Long Period", "দীর্ঘমেয়াদি", icon = Icons.Default.History, group = "term")
                     )
                 ),
                 FilterField.ToggleGroupField(
@@ -241,6 +260,15 @@ object RmManagerFilterSpec {
         }
     }
 
+    fun getTermFilter(state: FilterState): RmTermFilter {
+        val active = (state[FIELD_TERM] as? FilterValue.ToggleGroup)?.activeIds
+        return when (active?.firstOrNull()) {
+            TERM_SHORT -> RmTermFilter.SHORT
+            TERM_LONG -> RmTermFilter.LONG
+            else -> RmTermFilter.ALL
+        }
+    }
+
     fun getHideZero(state: FilterState): Boolean {
         val active = (state[FIELD_HIDE_ZERO] as? FilterValue.ToggleGroup)?.activeIds ?: emptySet()
         return HIDE_ZERO_ID in active
@@ -319,6 +347,21 @@ object RmManagerFilterSpec {
             newMap.remove(FIELD_PERIOD)
         } else {
             newMap[FIELD_PERIOD] = FilterValue.ToggleGroup(setOf(id))
+        }
+        return newMap
+    }
+
+    fun withTermFilter(state: FilterState, term: RmTermFilter): FilterState {
+        val id = when (term) {
+            RmTermFilter.SHORT -> TERM_SHORT
+            RmTermFilter.LONG -> TERM_LONG
+            RmTermFilter.ALL -> TERM_ALL
+        }
+        val newMap = state.toMutableMap()
+        if (term == RmTermFilter.ALL) {
+            newMap.remove(FIELD_TERM)
+        } else {
+            newMap[FIELD_TERM] = FilterValue.ToggleGroup(setOf(id))
         }
         return newMap
     }

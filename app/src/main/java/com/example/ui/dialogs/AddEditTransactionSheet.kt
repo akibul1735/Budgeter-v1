@@ -140,6 +140,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -224,6 +225,8 @@ import com.example.util.DisplayFormatPreferences
 import com.example.util.IconHelper
 import com.example.util.ItemDisplayFormat
 import com.example.util.LanguageHelper
+import com.example.util.RmManagerHelper
+import com.example.util.RmManagerPreferences
 import com.example.util.TransactionConfig
 import com.example.util.TransactionPreferences
 import com.example.util.TransferFeePreferences
@@ -261,6 +264,8 @@ fun AddEditTransactionSheet(
     val coroutineScope = rememberCoroutineScope()
     val txPrefs = remember { TransactionPreferences.getInstance(context) }
     val txConfig by txPrefs.config.collectAsStateWithLifecycle()
+    val rmPrefs = remember { RmManagerPreferences.getInstance(context) }
+    val rmConfig by rmPrefs.config.collectAsStateWithLifecycle()
     val autofillPrefs = remember { AutofillPreferences.getInstance(context) }
     val autofillConfig by autofillPrefs.config.collectAsState()
     val displayFormatPrefs = remember { DisplayFormatPreferences.getInstance(context) }
@@ -399,6 +404,12 @@ fun AddEditTransactionSheet(
 
     var labelTag by remember {
         mutableStateOf(existingTransaction?.referenceNo ?: "")
+    }
+
+    var termType by remember {
+        mutableStateOf(
+            if (existingTransaction?.termType.equals("LONG", ignoreCase = true)) "LONG" else "SHORT"
+        )
     }
 
     val knownLabelNames = remember(allTransactions, labelMap) {
@@ -1286,7 +1297,8 @@ fun AddEditTransactionSheet(
                 TransactionType.TRANSFER -> creditAccountId
             },
             categoryId = finalCategoryId,
-            subCategoryId = finalSubCategoryId
+            subCategoryId = finalSubCategoryId,
+            termType = termType
         )
 
         // If split transaction is active, save via split handler
@@ -2613,6 +2625,117 @@ fun AddEditTransactionSheet(
                                 thickness = 0.5.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                             )
+
+                            // Short / Long Period Selector (Only when enabled in Settings & involves RM / Liability)
+                            val involvesRmOrLiability = remember(
+                                txType, debitAccountId, creditAccountId, labelTag, note, accounts, rmConfig.includeKeyword, rmConfig.excludeKeyword, existingTransaction
+                            ) {
+                                val selectedAccs = when (txType) {
+                                    TransactionType.EXPENSE -> listOfNotNull(accounts.firstOrNull { it.id == creditAccountId })
+                                    TransactionType.INCOME -> listOfNotNull(accounts.firstOrNull { it.id == debitAccountId })
+                                    TransactionType.TRANSFER -> listOfNotNull(
+                                        accounts.firstOrNull { it.id == creditAccountId },
+                                        accounts.firstOrNull { it.id == debitAccountId }
+                                    )
+                                }
+                                val hasAccMatch = selectedAccs.any { acc ->
+                                    acc.type == AccountType.LIABILITY ||
+                                        RmManagerHelper.isRmAccount(acc, rmConfig.includeKeyword, rmConfig.excludeKeyword) ||
+                                        RmManagerHelper.isExcludedAccount(acc, rmConfig.excludeKeyword)
+                                }
+                                val combinedText = "$labelTag $note"
+                                val hasRmTag = combinedText.contains("#RM", ignoreCase = true) ||
+                                    combinedText.contains("#RestingMoney", ignoreCase = true) ||
+                                    combinedText.contains("#আরএম", ignoreCase = true)
+                                hasAccMatch || hasRmTag || existingTransaction?.termType.equals("LONG", ignoreCase = true)
+                            }
+                            if (rmConfig.enableShortLongPeriod && involvesRmOrLiability) {
+                                val isBn = languageMode == LanguageMode.BANGLA
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                                        .testTag("tx_term_type_selector"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AccessTime,
+                                            contentDescription = null,
+                                            tint = if (termType == "LONG") MaterialTheme.colorScheme.tertiary else SolidPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (isBn) "মেয়াদ" else "Period",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                                            .padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        val isShort = termType != "LONG"
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (isShort) SolidPrimary else Color.Transparent,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { termType = "SHORT" }
+                                                .testTag("tx_term_short_btn")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isBn) "স্বল্প (Short)" else "Short",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (isShort) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (isShort) Color.White else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (!isShort) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { termType = "LONG" }
+                                                .testTag("tx_term_long_btn")
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isBn) "দীর্ঘ (Long)" else "Long",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (!isShort) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (!isShort) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 48.dp, end = 12.dp),
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                )
+                            }
 
                             // Transfer Fee Section (Only for Transfer)
                             if (txType == TransactionType.TRANSFER) {

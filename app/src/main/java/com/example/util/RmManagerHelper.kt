@@ -192,6 +192,54 @@ object RmManagerHelper {
         THIS_YEAR
     }
 
+    enum class RmTermType {
+        SHORT,
+        LONG;
+
+        companion object {
+            fun fromString(value: String?): RmTermType {
+                return if (value.equals("LONG", ignoreCase = true)) LONG else SHORT
+            }
+        }
+    }
+
+    enum class RmTermFilter {
+        ALL,
+        SHORT,
+        LONG
+    }
+
+    data class RmTermSummary(
+        val termType: RmTermType,
+        val totalBorrowed: Double,
+        val totalRepaid: Double,
+        val remainingLiability: Double,
+        val remainingReceivable: Double,
+        val netBalance: Double,
+        val entryCount: Int
+    )
+
+    private fun computeTermSummary(
+        termType: RmTermType,
+        debitItems: List<RmTransactionItem>,
+        creditItems: List<RmTransactionItem>
+    ): RmTermSummary? {
+        val dr = debitItems.filter { it.termType == termType }
+        val cr = creditItems.filter { it.termType == termType }
+        if (dr.isEmpty() && cr.isEmpty()) return null
+        val totalDr = dr.sumOf { it.amount }
+        val totalCr = cr.sumOf { it.amount }
+        return RmTermSummary(
+            termType = termType,
+            totalBorrowed = totalDr,
+            totalRepaid = totalCr,
+            remainingLiability = if (totalDr > totalCr) totalDr - totalCr else 0.0,
+            remainingReceivable = if (totalCr > totalDr) totalCr - totalDr else 0.0,
+            netBalance = totalCr - totalDr,
+            entryCount = dr.size + cr.size
+        )
+    }
+
     enum class RmFilterCategory {
         ALL,
         PENDING_ONLY,
@@ -348,7 +396,8 @@ object RmManagerHelper {
         val note: String,
         val categoryName: String,
         val isReconciled: Boolean,
-        val runningBalanceJer: Double = 0.0
+        val runningBalanceJer: Double = 0.0,
+        val termType: RmTermType = RmTermType.SHORT
     )
 
     /**
@@ -388,7 +437,9 @@ object RmManagerHelper {
         val creditTransactions: List<RmTransactionItem>,
         val allTransactions: List<RmTransactionItem>,
         val khatianLedgerRows: List<RmKhatianRow>,
-        val lastActivityEpochMs: Long
+        val lastActivityEpochMs: Long,
+        val shortSummary: RmTermSummary? = null,
+        val longSummary: RmTermSummary? = null
     )
 
     /**
@@ -450,7 +501,8 @@ object RmManagerHelper {
         sourceFilter: RmSourceFilter = RmSourceFilter.ALL,
         statusFilter: RmStatusFilter = RmStatusFilter.ALL,
         periodFilter: RmPeriodFilter = RmPeriodFilter.ALL_TIME,
-        hideZeroBalance: Boolean = false
+        hideZeroBalance: Boolean = false,
+        termFilter: RmTermFilter = RmTermFilter.ALL
     ): RmManagerScreenData {
         val periodRangeMs = getPeriodRangeMs(periodFilter)
         val periodTransactions = if (periodRangeMs == null) {
@@ -487,6 +539,7 @@ object RmManagerHelper {
                 val accName = acc.localizedName(languageMode)
                 val catName = item.category?.localizedName(languageMode) ?: item.transaction.type.name
                 val isReconciled = tx.status == TransactionStatus.RECONCILED
+                val itemTermType = RmTermType.fromString(tx.termType)
 
                 if (tx.creditAccountId == acc.id) {
                     // Credit on RM Account: Funds taken from RM account (Transfer to Cash or Expense paid) -> Liability created (Debit / Dr in RM Manager)
@@ -502,7 +555,8 @@ object RmManagerHelper {
                         subtitle = "($catName)",
                         note = tx.note,
                         categoryName = catName,
-                        isReconciled = isReconciled
+                        isReconciled = isReconciled,
+                        termType = itemTermType
                     )
                     debitItems.add(debitItem)
                 }
@@ -521,17 +575,36 @@ object RmManagerHelper {
                         subtitle = "($catName)",
                         note = tx.note,
                         categoryName = catName,
-                        isReconciled = isReconciled
+                        isReconciled = isReconciled,
+                        termType = itemTermType
                     )
                     creditItems.add(creditItem)
                 }
             }
 
-            val totalDr = debitItems.sumOf { it.amount } + (if (periodRangeMs == null && acc.initialBalance > 0 && debitItems.isEmpty() && creditItems.isEmpty()) acc.initialBalance else 0.0)
-            val totalCr = creditItems.sumOf { it.amount }
+            val accShortSummary = computeTermSummary(RmTermType.SHORT, debitItems, creditItems)
+            val accLongSummary = computeTermSummary(RmTermType.LONG, debitItems, creditItems)
+
+            val filteredDebitItems = when (termFilter) {
+                RmTermFilter.ALL -> debitItems
+                RmTermFilter.SHORT -> debitItems.filter { it.termType == RmTermType.SHORT }
+                RmTermFilter.LONG -> debitItems.filter { it.termType == RmTermType.LONG }
+            }
+            val filteredCreditItems = when (termFilter) {
+                RmTermFilter.ALL -> creditItems
+                RmTermFilter.SHORT -> creditItems.filter { it.termType == RmTermType.SHORT }
+                RmTermFilter.LONG -> creditItems.filter { it.termType == RmTermType.LONG }
+            }
+
+            if (termFilter != RmTermFilter.ALL && filteredDebitItems.isEmpty() && filteredCreditItems.isEmpty()) continue
+
+            val includeOpeningBalance = periodRangeMs == null && termFilter == RmTermFilter.ALL
+            val totalDr = filteredDebitItems.sumOf { it.amount } + (if (includeOpeningBalance && acc.initialBalance > 0 && filteredDebitItems.isEmpty() && filteredCreditItems.isEmpty()) acc.initialBalance else 0.0)
+            val totalCr = filteredCreditItems.sumOf { it.amount }
             val remainingDue = if (totalDr > totalCr) totalDr - totalCr else 0.0
             val remainingRec = if (totalCr > totalDr) totalCr - totalDr else 0.0
             val netBal = totalCr - totalDr // Negative if I owe them, positive if they owe me
+            val filteredLatestTs = (filteredDebitItems + filteredCreditItems).maxOfOrNull { it.dateEpochMs } ?: latestTimestamp
 
             val progress = when {
                 totalDr <= 0.0 -> if (totalCr > 0) 1.0f else 0.0f
@@ -548,9 +621,9 @@ object RmManagerHelper {
 
             // Build Chronological Khatian / Ledger Rows
             val khatianRows = buildKhatianLedgerRows(
-                initialBalance = if (periodRangeMs == null) acc.initialBalance else 0.0,
-                debitItems = debitItems,
-                creditItems = creditItems,
+                initialBalance = if (includeOpeningBalance) acc.initialBalance else 0.0,
+                debitItems = filteredDebitItems,
+                creditItems = filteredCreditItems,
                 languageMode = languageMode
             )
 
@@ -567,11 +640,13 @@ object RmManagerHelper {
                     netBalance = netBal,
                     repaymentProgressPercent = progress,
                     status = status,
-                    debitTransactions = debitItems.sortedByDescending { it.dateEpochMs },
-                    creditTransactions = creditItems.sortedByDescending { it.dateEpochMs },
-                    allTransactions = (debitItems + creditItems).sortedByDescending { it.dateEpochMs },
+                    debitTransactions = filteredDebitItems.sortedByDescending { it.dateEpochMs },
+                    creditTransactions = filteredCreditItems.sortedByDescending { it.dateEpochMs },
+                    allTransactions = (filteredDebitItems + filteredCreditItems).sortedByDescending { it.dateEpochMs },
                     khatianLedgerRows = khatianRows,
-                    lastActivityEpochMs = latestTimestamp
+                    lastActivityEpochMs = filteredLatestTs,
+                    shortSummary = accShortSummary,
+                    longSummary = accLongSummary
                 )
             )
         }
@@ -621,6 +696,7 @@ object RmManagerHelper {
                 val dateStr = formatRmDate(tx.dateEpochMs, languageMode)
                 val catName = item.category?.localizedName(languageMode) ?: tx.type.name
                 val isReconciled = tx.status == TransactionStatus.RECONCILED
+                val itemTermType = RmTermType.fromString(tx.termType)
 
                 // Check if Debit or Credit for this label:
                 // If from excluded account (e.g. RM Others):
@@ -645,7 +721,8 @@ object RmManagerHelper {
                         subtitle = "($catName)",
                         note = tx.note,
                         categoryName = catName,
-                        isReconciled = isReconciled
+                        isReconciled = isReconciled,
+                        termType = itemTermType
                     )
                     debitItems.add(debitItem)
                 } else {
@@ -661,17 +738,35 @@ object RmManagerHelper {
                         subtitle = "($catName)",
                         note = tx.note,
                         categoryName = catName,
-                        isReconciled = isReconciled
+                        isReconciled = isReconciled,
+                        termType = itemTermType
                     )
                     creditItems.add(creditItem)
                 }
             }
 
-            val totalDr = debitItems.sumOf { it.amount }
-            val totalCr = creditItems.sumOf { it.amount }
+            val labelShortSummary = computeTermSummary(RmTermType.SHORT, debitItems, creditItems)
+            val labelLongSummary = computeTermSummary(RmTermType.LONG, debitItems, creditItems)
+
+            val filteredDebitItems = when (termFilter) {
+                RmTermFilter.ALL -> debitItems
+                RmTermFilter.SHORT -> debitItems.filter { it.termType == RmTermType.SHORT }
+                RmTermFilter.LONG -> debitItems.filter { it.termType == RmTermType.LONG }
+            }
+            val filteredCreditItems = when (termFilter) {
+                RmTermFilter.ALL -> creditItems
+                RmTermFilter.SHORT -> creditItems.filter { it.termType == RmTermType.SHORT }
+                RmTermFilter.LONG -> creditItems.filter { it.termType == RmTermType.LONG }
+            }
+
+            if (termFilter != RmTermFilter.ALL && filteredDebitItems.isEmpty() && filteredCreditItems.isEmpty()) continue
+
+            val totalDr = filteredDebitItems.sumOf { it.amount }
+            val totalCr = filteredCreditItems.sumOf { it.amount }
             val remainingDue = if (totalDr > totalCr) totalDr - totalCr else 0.0
             val remainingRec = if (totalCr > totalDr) totalCr - totalDr else 0.0
             val netBal = totalCr - totalDr
+            val filteredLatestTs = (filteredDebitItems + filteredCreditItems).maxOfOrNull { it.dateEpochMs } ?: latestTimestamp
 
             val progress = when {
                 totalDr <= 0.0 -> if (totalCr > 0) 1.0f else 0.0f
@@ -688,8 +783,8 @@ object RmManagerHelper {
 
             val khatianRows = buildKhatianLedgerRows(
                 initialBalance = 0.0,
-                debitItems = debitItems,
-                creditItems = creditItems,
+                debitItems = filteredDebitItems,
+                creditItems = filteredCreditItems,
                 languageMode = languageMode
             )
 
@@ -713,11 +808,13 @@ object RmManagerHelper {
                     netBalance = netBal,
                     repaymentProgressPercent = progress,
                     status = status,
-                    debitTransactions = debitItems.sortedByDescending { it.dateEpochMs },
-                    creditTransactions = creditItems.sortedByDescending { it.dateEpochMs },
-                    allTransactions = (debitItems + creditItems).sortedByDescending { it.dateEpochMs },
+                    debitTransactions = filteredDebitItems.sortedByDescending { it.dateEpochMs },
+                    creditTransactions = filteredCreditItems.sortedByDescending { it.dateEpochMs },
+                    allTransactions = (filteredDebitItems + filteredCreditItems).sortedByDescending { it.dateEpochMs },
                     khatianLedgerRows = khatianRows,
-                    lastActivityEpochMs = latestTimestamp
+                    lastActivityEpochMs = filteredLatestTs,
+                    shortSummary = labelShortSummary,
+                    longSummary = labelLongSummary
                 )
             )
         }

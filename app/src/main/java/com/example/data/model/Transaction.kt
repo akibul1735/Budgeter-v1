@@ -65,6 +65,7 @@ data class Transaction(
     val payeeOrPayer: String = "",
     val attachmentUri: String = "",
     val status: TransactionStatus = TransactionStatus.NONE,
+    val termType: String = "SHORT",
     val createdAt: Long = System.currentTimeMillis()
 )
 

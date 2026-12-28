@@ -103,6 +103,7 @@ import com.example.util.IconHelper
 import com.example.util.ItemDisplayFormat
 import com.example.util.LabelsDisplayMode
 import com.example.util.NotesDisplayMode
+import com.example.util.RmManagerPreferences
 import com.example.util.TransactionPreferences
 import com.example.util.UnnamedPayeeMode
 
@@ -132,6 +133,9 @@ fun TransactionSetupSettingsPage(
 
     val displayFormatPrefs = remember { DisplayFormatPreferences.getInstance(context) }
     val displayFormatConfig by displayFormatPrefs.config.collectAsStateWithLifecycle()
+
+    val rmPrefs = remember { RmManagerPreferences.getInstance(context) }
+    val rmConfig by rmPrefs.config.collectAsStateWithLifecycle()
 
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var activePicker by remember { mutableStateOf(TxPickerType.NONE) }
@@ -568,6 +572,22 @@ fun TransactionSetupSettingsPage(
                             }
                         }
                     }
+
+                    // 5. RM Manager Short / Long Period System Card
+                    SettingsSectionCard(
+                        title = if (isBangla) "আরএম ম্যানেজার: স্বল্প ও দীর্ঘ মেয়াদ" else "RM Manager: Short / Long Period",
+                        subtitle = if (isBangla) "দেনা ও পাওনাকে স্বল্পমেয়াদি ও দীর্ঘমেয়াদি ভাগে আলাদা রাখুন" else "Split payables & receivables into Short and Long period buckets",
+                        icon = Icons.Default.AccessTime,
+                        iconTint = SolidPrimary
+                    ) {
+                        SettingsSwitchRow(
+                            title = if (isBangla) "স্বল্প/দীর্ঘ মেয়াদ সিস্টেম চালু রাখুন" else "Enable Short / Long Period System",
+                            subtitle = if (isBangla) "বন্ধ করলে ফর্ম ও আরএম ম্যানেজারে Short/Long অপশন লুকানো থাকবে (ডেটা মুছবে না)" else "When OFF, hides Short/Long selectors & badges without deleting saved data",
+                            checked = rmConfig.enableShortLongPeriod,
+                            onCheckedChange = { enabled -> rmPrefs.setEnableShortLongPeriod(enabled) },
+                            modifier = Modifier.testTag("settings_rm_short_long_switch")
+                        )
+                    }
                 }
 
                 2 -> {
@@ -882,10 +902,11 @@ private fun SettingsSwitchRow(
     title: String,
     subtitle: String? = null,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
             .padding(vertical = 3.dp),

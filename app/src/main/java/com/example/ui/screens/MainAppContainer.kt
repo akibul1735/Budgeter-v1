@@ -790,7 +790,7 @@ fun MainAppContainer(
                                             )
                                             showAddTransactionSheet = true
                                         },
-                                        onExecuteRepayTransfer = { acc, label, defaultAmt ->
+                                        onExecuteRepayTransfer = { acc, label, defaultAmt, termType ->
                                             presetTxType = TransactionType.TRANSFER
                                             val nameTitle = when {
                                                 !label.isNullOrBlank() -> {
@@ -814,7 +814,8 @@ fun MainAppContainer(
                                                 dateEpochMs = System.currentTimeMillis(),
                                                 note = if (!label.isNullOrBlank()) "#$label" else "",
                                                 referenceNo = label ?: "",
-                                                payeeOrPayer = nameTitle
+                                                payeeOrPayer = nameTitle,
+                                                termType = termType
                                             )
                                             showAddTransactionSheet = true
                                         },
@@ -934,7 +935,7 @@ fun MainAppContainer(
                                         )
                                         showAddTransactionSheet = true
                                     },
-                                    onExecuteRepayTransfer = { acc, label, defaultAmt ->
+                                    onExecuteRepayTransfer = { acc, label, defaultAmt, termType ->
                                         presetTxType = TransactionType.TRANSFER
                                         val nameTitle = when {
                                             !label.isNullOrBlank() -> {
@@ -958,7 +959,8 @@ fun MainAppContainer(
                                             dateEpochMs = System.currentTimeMillis(),
                                             note = if (!label.isNullOrBlank()) "#$label" else "",
                                             referenceNo = label ?: "",
-                                            payeeOrPayer = nameTitle
+                                            payeeOrPayer = nameTitle,
+                                            termType = termType
                                         )
                                         showAddTransactionSheet = true
                                     },
@@ -1147,7 +1149,7 @@ fun MainAppContainer(
                                         pendingWishlistId = wishId
                                     )
                                 },
-                                onExecuteRepayTransfer = { acc, label, defaultAmt ->
+                                onExecuteRepayTransfer = { acc, label, defaultAmt, termType ->
                                     presetTxType = TransactionType.TRANSFER
                                     val nameTitle = when {
                                         !label.isNullOrBlank() -> {
@@ -1171,7 +1173,8 @@ fun MainAppContainer(
                                         dateEpochMs = System.currentTimeMillis(),
                                         note = if (!label.isNullOrBlank()) "#$label" else "",
                                         referenceNo = label ?: "",
-                                        payeeOrPayer = nameTitle
+                                        payeeOrPayer = nameTitle,
+                                        termType = termType
                                     )
                                     showAddTransactionSheet = true
                                 },
@@ -1314,7 +1317,7 @@ fun MainAppContainer(
                                     )
                                     showAddTransactionSheet = true
                                 },
-                                onExecuteRepayTransfer = { acc, label, defaultAmt ->
+                                onExecuteRepayTransfer = { acc, label, defaultAmt, termType ->
                                     presetTxType = TransactionType.TRANSFER
                                     val nameTitle = when {
                                         !label.isNullOrBlank() -> {
@@ -1338,7 +1341,8 @@ fun MainAppContainer(
                                         dateEpochMs = System.currentTimeMillis(),
                                         note = if (!label.isNullOrBlank()) "#$label" else "",
                                         referenceNo = label ?: "",
-                                        payeeOrPayer = nameTitle
+                                        payeeOrPayer = nameTitle,
+                                        termType = termType
                                     )
                                     showAddTransactionSheet = true
                                 },
@@ -2777,7 +2781,7 @@ private fun ScreenRouter(
     onAddTransactionPrefilled: (type: TransactionType, categoryId: Long?, subCategoryId: Long?, amount: Double?, note: String?, pendingWishlistId: Long?) -> Unit = { _, _, _, _, _, _ -> },
     onExecuteTransfer: (Account, Account, Double) -> Unit = { _, _, _ -> },
     onAddTransactionWithAccountAndType: (Account, TransactionType) -> Unit = { _, _ -> },
-    onExecuteRepayTransfer: (Account?, String?, Double) -> Unit = { _, _, _ -> },
+    onExecuteRepayTransfer: (Account?, String?, Double, String) -> Unit = { _, _, _, _ -> },
     onAddAccount: (Long?) -> Unit,
     onEditAccount: (Account) -> Unit,
     onAddCategory: (CategoryType, Long?) -> Unit,

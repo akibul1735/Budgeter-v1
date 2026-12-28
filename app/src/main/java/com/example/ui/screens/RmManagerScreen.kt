@@ -184,6 +184,9 @@ import com.example.util.RmManagerHelper.RmRepaymentStatus
 import com.example.util.RmManagerHelper.RmSortOption
 import com.example.util.RmManagerHelper.RmSourceFilter
 import com.example.util.RmManagerHelper.RmStatusFilter
+import com.example.util.RmManagerHelper.RmTermFilter
+import com.example.util.RmManagerHelper.RmTermSummary
+import com.example.util.RmManagerHelper.RmTermType
 import com.example.util.RmManagerHelper.RmTransactionItem
 import com.example.util.RmManagerPreferences
 import com.example.util.TabFilterPreferences
@@ -205,7 +208,7 @@ fun RmManagerScreen(
     onOpenDrawer: () -> Unit = {},
     onTransactionClick: (Transaction) -> Unit = {},
     onAddTransactionClick: (TransactionType) -> Unit = {},
-    onExecuteRepayTransfer: (account: Account?, label: String?, defaultAmount: Double) -> Unit = { _, _, _ -> },
+    onExecuteRepayTransfer: (account: Account?, label: String?, defaultAmount: Double, termType: String) -> Unit = { _, _, _, _ -> },
     onSaveTransaction: (Transaction) -> Unit = {},
     onUpdateTransactions: (List<Transaction>) -> Unit = {},
     onAddAccountClick: () -> Unit = {}
@@ -215,7 +218,9 @@ fun RmManagerScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
 
-    val filterConfig by RmManagerPreferences.getInstance(context).config.collectAsState()
+    val rmPrefs = remember { RmManagerPreferences.getInstance(context) }
+    val filterConfig by rmPrefs.config.collectAsState()
+    val shortLongEnabled = filterConfig.enableShortLongPeriod
     val filterStore = remember { FilterStore.getInstance(context) }
     var filterState by remember {
         mutableStateOf<FilterState>(filterStore.loadFilterState(RmManagerFilterSpec.SPEC_KEY))
@@ -238,6 +243,9 @@ fun RmManagerScreen(
     val selectedSourceFilter = remember(filterState) { RmManagerFilterSpec.getSourceFilter(filterState) }
     val selectedStatusFilter = remember(filterState) { RmManagerFilterSpec.getStatusFilter(filterState) }
     val selectedPeriodFilter = remember(filterState) { RmManagerFilterSpec.getPeriodFilter(filterState) }
+    val selectedTermFilter = remember(filterState, shortLongEnabled) {
+        if (shortLongEnabled) RmManagerFilterSpec.getTermFilter(filterState) else RmTermFilter.ALL
+    }
     val hideZeroBalance = remember(filterState) { RmManagerFilterSpec.getHideZero(filterState) }
     val selectedFilterCategory = remember(filterState) { RmManagerFilterSpec.getCategory(filterState) }
     val selectedSortOption = remember(filterState) { RmManagerFilterSpec.getSort(filterState) }
@@ -272,6 +280,7 @@ fun RmManagerScreen(
         selectedSourceFilter,
         selectedStatusFilter,
         selectedPeriodFilter,
+        selectedTermFilter,
         hideZeroBalance,
         selectedFilterCategory,
         selectedSortOption,
@@ -291,7 +300,8 @@ fun RmManagerScreen(
             sourceFilter = selectedSourceFilter,
             statusFilter = selectedStatusFilter,
             periodFilter = selectedPeriodFilter,
-            hideZeroBalance = hideZeroBalance
+            hideZeroBalance = hideZeroBalance,
+            termFilter = selectedTermFilter
         )
     }
 
@@ -480,7 +490,10 @@ fun RmManagerScreen(
 
                         // United Single Filter & Settings Button with Active Badge
                         val rmSpec = remember { RmManagerFilterSpec.createSpec() }
-                        val activeFilterCnt = rmSpec.activeFilterCount(filterState)
+                        val effectiveCountState = remember(filterState, shortLongEnabled) {
+                            if (shortLongEnabled) filterState else filterState.minus(RmManagerFilterSpec.FIELD_TERM)
+                        }
+                        val activeFilterCnt = rmSpec.activeFilterCount(effectiveCountState)
                         IconButton(onClick = { showSortFilterSheet = true }) {
                             if (activeFilterCnt > 0) {
                                 BadgedBox(
@@ -515,7 +528,8 @@ fun RmManagerScreen(
             FloatingActionButton(
                 onClick = {
                     if (selectedEntity != null) {
-                        onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, selectedEntity.remainingLiability)
+                        val defaultTerm = if (selectedTermFilter == RmTermFilter.LONG) "LONG" else "SHORT"
+                        onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, selectedEntity.remainingLiability, defaultTerm)
                     } else {
                         onAddTransactionClick(TransactionType.TRANSFER)
                     }
@@ -631,6 +645,7 @@ fun RmManagerScreen(
                     .minus(RmManagerFilterSpec.FIELD_SOURCE)
                     .minus(RmManagerFilterSpec.FIELD_STATUS)
                     .minus(RmManagerFilterSpec.FIELD_PERIOD)
+                    .minus(RmManagerFilterSpec.FIELD_TERM)
                     .minus(RmManagerFilterSpec.FIELD_SORT)
                     .minus(RmManagerFilterSpec.FIELD_HIDE_ZERO)
             }
@@ -654,9 +669,27 @@ fun RmManagerScreen(
                 RmModernDetailView(
                     entity = selectedEntity,
                     languageMode = languageMode,
+                    shortLongEnabled = shortLongEnabled,
                     onTransactionClick = onTransactionClick,
                     onRepayClick = {
-                        onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, selectedEntity.remainingLiability)
+                        val defaultTerm = if (selectedTermFilter == RmTermFilter.LONG) "LONG" else "SHORT"
+                        onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, selectedEntity.remainingLiability, defaultTerm)
+                    },
+                    onRepayWithTermClick = { amount, termStr ->
+                        onExecuteRepayTransfer(selectedEntity.account, if (!selectedEntity.isAccount) selectedEntity.name else null, amount, termStr)
+                    },
+                    onToggleItemTerm = { tx ->
+                        val nextTerm = if (tx.termType.equals("LONG", ignoreCase = true)) "SHORT" else "LONG"
+                        onSaveTransaction(tx.copy(termType = nextTerm))
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (languageMode == LanguageMode.BANGLA) {
+                                    if (nextTerm == "LONG") "দীর্ঘমেয়াদি (Long) হিসেবে চিহ্নিত হয়েছে" else "স্বল্পমেয়াদি (Short) হিসেবে চিহ্নিত হয়েছে"
+                                } else {
+                                    if (nextTerm == "LONG") "Marked as Long Period" else "Marked as Short Period"
+                                }
+                            )
+                        }
                     },
                     onRecordBorrowClick = {
                         onAddTransactionClick(TransactionType.INCOME)
@@ -686,6 +719,8 @@ fun RmManagerScreen(
                     selectedSourceFilter = selectedSourceFilter,
                     selectedStatusFilter = selectedStatusFilter,
                     selectedPeriodFilter = selectedPeriodFilter,
+                    selectedTermFilter = selectedTermFilter,
+                    shortLongEnabled = shortLongEnabled,
                     selectedSortOption = selectedSortOption,
                     hideZeroBalance = hideZeroBalance,
                     onCycleSource = {
@@ -715,6 +750,14 @@ fun RmManagerScreen(
                         }
                         updateFilterState(RmManagerFilterSpec.withPeriodFilter(filterState, nextPeriod))
                     },
+                    onCycleTerm = {
+                        val nextTerm = when (selectedTermFilter) {
+                            RmTermFilter.ALL -> RmTermFilter.SHORT
+                            RmTermFilter.SHORT -> RmTermFilter.LONG
+                            RmTermFilter.LONG -> RmTermFilter.ALL
+                        }
+                        updateFilterState(RmManagerFilterSpec.withTermFilter(filterState, nextTerm))
+                    },
                     onCycleSort = {
                         val nextSort = when (selectedSortOption) {
                             RmSortOption.HIGHEST_DUE -> RmSortOption.LOWEST_DUE
@@ -731,7 +774,8 @@ fun RmManagerScreen(
                     },
                     onSelectEntity = { selectedEntityId = it.id },
                     onRepayEntity = { entity ->
-                        onExecuteRepayTransfer(entity.account, if (!entity.isAccount) entity.name else null, entity.remainingLiability)
+                        val defaultTerm = if (selectedTermFilter == RmTermFilter.LONG) "LONG" else "SHORT"
+                        onExecuteRepayTransfer(entity.account, if (!entity.isAccount) entity.name else null, entity.remainingLiability, defaultTerm)
                     },
                     onReconcileEntity = { entity ->
                         entityToReconcile = entity
@@ -912,16 +956,21 @@ fun RmManagerScreen(
     val rmSpec = remember { RmManagerFilterSpec.createSpec() }
 
     if (showSortFilterSheet) {
+        val effectiveActiveState = if (shortLongEnabled) filterState else filterState.minus(RmManagerFilterSpec.FIELD_TERM)
         RmSortFilterSheet(
             sortOption = selectedSortOption,
             statusFilter = selectedStatusFilter,
             periodFilter = selectedPeriodFilter,
+            termFilter = selectedTermFilter,
+            shortLongEnabled = shortLongEnabled,
             hideZeroBalance = hideZeroBalance,
-            hasActiveFilters = rmSpec.isActive(filterState),
+            hasActiveFilters = rmSpec.isActive(effectiveActiveState),
             languageMode = languageMode,
             onSortChange = { updateFilterState(RmManagerFilterSpec.withSort(filterState, it)) },
             onStatusChange = { updateFilterState(RmManagerFilterSpec.withStatusFilter(filterState, it)) },
             onPeriodChange = { updateFilterState(RmManagerFilterSpec.withPeriodFilter(filterState, it)) },
+            onTermChange = { updateFilterState(RmManagerFilterSpec.withTermFilter(filterState, it)) },
+            onShortLongEnabledChange = { enabled -> rmPrefs.setEnableShortLongPeriod(enabled) },
             onHideZeroChange = { updateFilterState(RmManagerFilterSpec.withHideZero(filterState, it)) },
             onMoreFilters = {
                 showSortFilterSheet = false
@@ -939,12 +988,14 @@ fun RmManagerScreen(
         RmMoreFilterSheet(
             filterState = filterState,
             languageMode = languageMode,
+            shortLongEnabled = shortLongEnabled,
             resultCountProvider = { candidateState ->
                 val q = RmManagerFilterSpec.getSearchQuery(candidateState)
                 val cat = RmManagerFilterSpec.getCategory(candidateState)
                 val src = RmManagerFilterSpec.getSourceFilter(candidateState)
                 val st = RmManagerFilterSpec.getStatusFilter(candidateState)
                 val per = RmManagerFilterSpec.getPeriodFilter(candidateState)
+                val trm = if (shortLongEnabled) RmManagerFilterSpec.getTermFilter(candidateState) else RmTermFilter.ALL
                 val hz = RmManagerFilterSpec.getHideZero(candidateState)
                 val s = RmManagerFilterSpec.getSort(candidateState)
                 RmManagerHelper.computeRmManagerData(
@@ -959,7 +1010,8 @@ fun RmManagerScreen(
                     sourceFilter = src,
                     statusFilter = st,
                     periodFilter = per,
-                    hideZeroBalance = hz
+                    hideZeroBalance = hz,
+                    termFilter = trm
                 ).allEntities.size
             },
             onApply = { newState ->
@@ -982,11 +1034,14 @@ private fun RmModernMainView(
     selectedSourceFilter: RmSourceFilter,
     selectedStatusFilter: RmStatusFilter,
     selectedPeriodFilter: RmPeriodFilter,
+    selectedTermFilter: RmTermFilter,
+    shortLongEnabled: Boolean,
     selectedSortOption: RmSortOption,
     hideZeroBalance: Boolean,
     onCycleSource: () -> Unit,
     onCycleStatus: () -> Unit,
     onCyclePeriod: () -> Unit,
+    onCycleTerm: () -> Unit,
     onCycleSort: () -> Unit,
     onToggleHideZero: () -> Unit,
     onSelectEntity: (RmEntityBreakdown) -> Unit,
@@ -1006,18 +1061,21 @@ private fun RmModernMainView(
             )
         }
 
-        // --- 2. Compact Cycling Filter & Sort Bar: Source -> Status -> Period -> Sort -> Hide 0 ---
+        // --- 2. Compact Cycling Filter & Sort Bar: Source -> Status -> Period -> Term -> Sort -> Hide 0 ---
         item {
             RmQuickFilterBar(
                 sourceFilter = selectedSourceFilter,
                 statusFilter = selectedStatusFilter,
                 periodFilter = selectedPeriodFilter,
+                termFilter = selectedTermFilter,
+                shortLongEnabled = shortLongEnabled,
                 sortOption = selectedSortOption,
                 hideZeroBalance = hideZeroBalance,
                 languageMode = languageMode,
                 onCycleSource = onCycleSource,
                 onCycleStatus = onCycleStatus,
                 onCyclePeriod = onCyclePeriod,
+                onCycleTerm = onCycleTerm,
                 onCycleSort = onCycleSort,
                 onToggleHideZero = onToggleHideZero,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
@@ -1111,6 +1169,7 @@ private fun RmModernMainView(
                     RmModernEntityCard(
                         entity = entity,
                         languageMode = languageMode,
+                        shortLongEnabled = shortLongEnabled,
                         onClick = { onSelectEntity(entity) },
                         onRepayClick = { onRepayEntity(entity) },
                         onReconcileClick = { onReconcileEntity(entity) }
@@ -1122,6 +1181,7 @@ private fun RmModernMainView(
                 RmModernEntityCard(
                     entity = entity,
                     languageMode = languageMode,
+                    shortLongEnabled = shortLongEnabled,
                     onClick = { onSelectEntity(entity) },
                     onRepayClick = { onRepayEntity(entity) },
                     onReconcileClick = { onReconcileEntity(entity) }
@@ -1181,12 +1241,15 @@ private fun RmQuickFilterBar(
     sourceFilter: RmSourceFilter,
     statusFilter: RmStatusFilter,
     periodFilter: RmPeriodFilter,
+    termFilter: RmTermFilter,
+    shortLongEnabled: Boolean,
     sortOption: RmSortOption,
     hideZeroBalance: Boolean,
     languageMode: LanguageMode,
     onCycleSource: () -> Unit,
     onCycleStatus: () -> Unit,
     onCyclePeriod: () -> Unit,
+    onCycleTerm: () -> Unit,
     onCycleSort: () -> Unit,
     onToggleHideZero: () -> Unit,
     modifier: Modifier = Modifier
@@ -1276,6 +1339,27 @@ private fun RmQuickFilterBar(
             modifier = Modifier.testTag("rm_period_cycle_button"),
             onClick = onCyclePeriod
         )
+
+        // 3.5. Term Cycle: All -> Short -> Long -> All (only when enabled in Settings)
+        if (shortLongEnabled) {
+            val termLabel = when (termFilter) {
+                RmTermFilter.ALL -> if (isBn) "সব মেয়াদ" else "All Term"
+                RmTermFilter.SHORT -> if (isBn) "স্বল্প (Short)" else "Short"
+                RmTermFilter.LONG -> if (isBn) "দীর্ঘ (Long)" else "Long"
+            }
+            val termActiveColor = when (termFilter) {
+                RmTermFilter.LONG -> MaterialTheme.colorScheme.tertiary
+                else -> SolidPrimary
+            }
+            RmCompactPill(
+                icon = if (termFilter == RmTermFilter.LONG) Icons.Default.History else Icons.Default.Timeline,
+                label = termLabel,
+                isActive = termFilter != RmTermFilter.ALL,
+                activeColor = termActiveColor,
+                modifier = Modifier.testTag("rm_term_cycle_button"),
+                onClick = onCycleTerm
+            )
+        }
 
         // 4. Sort Cycle
         val sortIcon = when (sortOption) {
@@ -1654,6 +1738,7 @@ private fun RmExecutiveHeroCard(
 private fun RmModernEntityCard(
     entity: RmEntityBreakdown,
     languageMode: LanguageMode,
+    shortLongEnabled: Boolean = true,
     onClick: () -> Unit,
     onRepayClick: () -> Unit,
     onReconcileClick: () -> Unit
@@ -1890,6 +1975,56 @@ private fun RmModernEntityCard(
                 }
             }
 
+            // Short / Long Split Badges (only when enabled in Settings and non-zero buckets exist)
+            if (shortLongEnabled) {
+                val badges = buildList {
+                    entity.shortSummary?.let { s ->
+                        if (s.remainingLiability > 0.001) add(Triple(if (languageMode == LanguageMode.BANGLA) "স্বল্প দেনা" else "Short Due", "-৳${RmManagerHelper.formatAmount(s.remainingLiability)}", MaterialTheme.colorScheme.error))
+                        if (s.remainingReceivable > 0.001) add(Triple(if (languageMode == LanguageMode.BANGLA) "স্বল্প পাওনা" else "Short Rec", "+৳${RmManagerHelper.formatAmount(s.remainingReceivable)}", SolidIncome))
+                    }
+                    entity.longSummary?.let { l ->
+                        if (l.remainingLiability > 0.001) add(Triple(if (languageMode == LanguageMode.BANGLA) "দীর্ঘ দেনা" else "Long Due", "-৳${RmManagerHelper.formatAmount(l.remainingLiability)}", MaterialTheme.colorScheme.tertiary))
+                        if (l.remainingReceivable > 0.001) add(Triple(if (languageMode == LanguageMode.BANGLA) "দীর্ঘ পাওনা" else "Long Rec", "+৳${RmManagerHelper.formatAmount(l.remainingReceivable)}", SolidIncome))
+                    }
+                }
+                if (badges.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        badges.forEach { (title, amountStr, tint) ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = tint.copy(alpha = 0.12f),
+                                border = BorderStroke(0.6.dp, tint.copy(alpha = 0.35f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = title,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = tint
+                                    )
+                                    Text(
+                                        text = amountStr,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = tint
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
 
             // Progress Bar
@@ -2006,8 +2141,11 @@ private fun RmModernEntityCard(
 private fun RmModernDetailView(
     entity: RmEntityBreakdown,
     languageMode: LanguageMode,
+    shortLongEnabled: Boolean = true,
     onTransactionClick: (Transaction) -> Unit,
     onRepayClick: () -> Unit,
+    onRepayWithTermClick: (amount: Double, termType: String) -> Unit = { amt, _ -> onRepayClick() },
+    onToggleItemTerm: (Transaction) -> Unit = {},
     onRecordBorrowClick: () -> Unit,
     onReconcileEntityClick: () -> Unit,
     onQuickReconcileTransaction: (Transaction) -> Unit,
@@ -2017,6 +2155,7 @@ private fun RmModernDetailView(
     val tabFilterPrefs = remember { TabFilterPreferences.getInstance(context) }
     var detailViewMode by remember { mutableStateOf(tabFilterPrefs.rmDetailViewMode) }
     var timelineFilter by remember { mutableStateOf(tabFilterPrefs.rmTimelineFilter) }
+    var isSeparateMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(detailViewMode, timelineFilter) {
         tabFilterPrefs.rmDetailViewMode = detailViewMode
@@ -2411,6 +2550,190 @@ private fun RmModernDetailView(
             }
         }
 
+        // --- 1.5. Combined / Separate (Short & Long) Bucket Toggle ---
+        if (shortLongEnabled && (entity.shortSummary != null || entity.longSummary != null)) {
+            item {
+                val isBn = languageMode == LanguageMode.BANGLA
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (!isSeparateMode) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                shadowElevation = if (!isSeparateMode) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { isSeparateMode = false }
+                                    .testTag("rm_detail_combined_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isBn) "একসাথে (Combined)" else "Combined",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (!isSeparateMode) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (!isSeparateMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(9.dp),
+                                color = if (isSeparateMode) MaterialTheme.colorScheme.surface else Color.Transparent,
+                                shadowElevation = if (isSeparateMode) 1.dp else 0.dp,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(36.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { isSeparateMode = true }
+                                    .testTag("rm_detail_separate_btn")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (isBn) "আলাদা (Separate)" else "Separate",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSeparateMode) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSeparateMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (isSeparateMode) {
+                        val bucketList = buildList {
+                            entity.shortSummary?.let { s ->
+                                if (s.remainingLiability > 0.001) add(
+                                    RmBucketCardData(
+                                        title = if (isBn) "দেনা • স্বল্পমেয়াদি" else "Payable • Short",
+                                        amount = s.remainingLiability,
+                                        isPayable = true,
+                                        termKey = "SHORT",
+                                        entryCount = s.entryCount
+                                    )
+                                )
+                                if (s.remainingReceivable > 0.001) add(
+                                    RmBucketCardData(
+                                        title = if (isBn) "পাওনা • স্বল্পমেয়াদি" else "Receivable • Short",
+                                        amount = s.remainingReceivable,
+                                        isPayable = false,
+                                        termKey = "SHORT",
+                                        entryCount = s.entryCount
+                                    )
+                                )
+                            }
+                            entity.longSummary?.let { l ->
+                                if (l.remainingLiability > 0.001) add(
+                                    RmBucketCardData(
+                                        title = if (isBn) "দেনা • দীর্ঘমেয়াদি" else "Payable • Long",
+                                        amount = l.remainingLiability,
+                                        isPayable = true,
+                                        termKey = "LONG",
+                                        entryCount = l.entryCount
+                                    )
+                                )
+                                if (l.remainingReceivable > 0.001) add(
+                                    RmBucketCardData(
+                                        title = if (isBn) "পাওনা • দীর্ঘমেয়াদি" else "Receivable • Long",
+                                        amount = l.remainingReceivable,
+                                        isPayable = false,
+                                        termKey = "LONG",
+                                        entryCount = l.entryCount
+                                    )
+                                )
+                            }
+                        }
+                        if (bucketList.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SolidIncome.copy(alpha = 0.1f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (isBn) "সব স্বল্প ও দীর্ঘমেয়াদি হিসাব পরিশোধিত" else "All Short & Long period buckets are settled",
+                                    fontSize = 12.sp,
+                                    color = SolidIncome,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            bucketList.forEach { bucket ->
+                                val tint = when {
+                                    !bucket.isPayable -> SolidIncome
+                                    bucket.termKey == "LONG" -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.error
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = tint.copy(alpha = 0.08f),
+                                    border = BorderStroke(0.8.dp, tint.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = bucket.title,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = tint
+                                            )
+                                            Text(
+                                                text = "${if (bucket.isPayable) "-৳" else "+৳"} ${RmManagerHelper.formatAmount(bucket.amount)}",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = tint
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onRepayWithTermClick(bucket.amount, bucket.termKey) },
+                                            shape = RoundedCornerShape(10.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = tint),
+                                            modifier = Modifier
+                                                .height(38.dp)
+                                                .testTag("rm_bucket_action_${bucket.termKey}_${if (bucket.isPayable) "pay" else "col"}")
+                                        ) {
+                                            Text(
+                                                text = if (bucket.isPayable) {
+                                                    if (isBn) "পরিশোধ" else "Repay"
+                                                } else {
+                                                    if (isBn) "আদায়" else "Collect"
+                                                },
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // --- 2. Tab Switcher: Khatian (Side-by-Side Dr/Cr/Jer) vs Timeline ---
         item {
             Surface(
@@ -2585,6 +2908,8 @@ private fun RmModernDetailView(
                         RmTimelineCard(
                             item = item,
                             languageMode = languageMode,
+                            shortLongEnabled = shortLongEnabled,
+                            onToggleTerm = { onToggleItemTerm(item.transactionWithDetails.transaction) },
                             onClick = { onTransactionClick(item.transactionWithDetails.transaction) },
                             onLongClick = { onQuickReconcileTransaction(item.transactionWithDetails.transaction) }
                         )
@@ -2850,6 +3175,14 @@ private fun RmKhatianLedgerTable(
     }
 }
 
+private data class RmBucketCardData(
+    val title: String,
+    val amount: Double,
+    val isPayable: Boolean,
+    val termKey: String,
+    val entryCount: Int
+)
+
 /**
  * Timeline Card for individual transactions.
  */
@@ -2858,9 +3191,13 @@ private fun RmKhatianLedgerTable(
 private fun RmTimelineCard(
     item: RmTransactionItem,
     languageMode: LanguageMode,
+    shortLongEnabled: Boolean = true,
+    onToggleTerm: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
+    val isLong = item.termType == RmTermType.LONG
+    val termTint = if (isLong) MaterialTheme.colorScheme.tertiary else SolidPrimary
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -2915,7 +3252,8 @@ private fun RmTimelineCard(
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         if (item.isReconciled) {
                             Spacer(modifier = Modifier.width(4.dp))
@@ -2925,6 +3263,30 @@ private fun RmTimelineCard(
                                 tint = SolidIncome,
                                 modifier = Modifier.size(15.dp)
                             )
+                        }
+                        if (shortLongEnabled) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = termTint.copy(alpha = 0.14f),
+                                border = BorderStroke(0.6.dp, termTint.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onToggleTerm)
+                                    .testTag("rm_timeline_term_badge_${item.transactionWithDetails.transaction.id}")
+                            ) {
+                                Text(
+                                    text = if (isLong) {
+                                        if (languageMode == LanguageMode.BANGLA) "দীর্ঘ" else "Long"
+                                    } else {
+                                        if (languageMode == LanguageMode.BANGLA) "স্বল্প" else "Short"
+                                    },
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = termTint,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(2.dp))
