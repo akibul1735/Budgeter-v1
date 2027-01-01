@@ -1028,7 +1028,8 @@ fun BalanceSheetScreen(
                             showOnlyCurrentBalance = showOnlyCurrentBalance,
                             amountView = amountView,
                             headerColor = SolidExpense,
-                            languageMode = languageMode
+                            languageMode = languageMode,
+                            isLiability = true
                         )
                     }
 
@@ -1051,6 +1052,7 @@ fun BalanceSheetScreen(
                                 showOnlyCurrentBalance = showOnlyCurrentBalance,
                                 amountView = amountView,
                                 languageMode = languageMode,
+                                isLiability = true,
                                 onToggleExpand = {
                                     expandedMap[group.parentAccount.id] = !isExpanded
                                 },
@@ -1627,6 +1629,21 @@ fun formatBalance(
     }
 }
 
+private fun formatSignedSectionBalance(
+    amount: Double,
+    isLiability: Boolean,
+    displayCurrency: Boolean,
+    languageMode: LanguageMode,
+    displayCurrencySymbol: Boolean = true
+): String {
+    val displayAmount = when {
+        isLiability && kotlin.math.abs(amount) <= 0.001 -> 0.0
+        isLiability && amount > 0.001 -> -amount
+        else -> amount
+    }
+    return formatBalance(displayAmount, displayCurrency, languageMode, displayCurrencySymbol)
+}
+
 
 @Composable
 private fun NetWorthSummaryCard(
@@ -1777,7 +1794,7 @@ private fun NetWorthSummaryCard(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = formatBalance(data.totalLiabilitiesCurrent, displayCurrency, languageMode, displayCurrencySymbol),
+                    text = formatSignedSectionBalance(data.totalLiabilitiesCurrent, true, displayCurrency, languageMode, displayCurrencySymbol),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color(0xFFDC2626),
@@ -1788,7 +1805,7 @@ private fun NetWorthSummaryCard(
                 if (!showOnlyCurrentBalance) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Prev: ${formatBalance(data.totalLiabilitiesBase, displayCurrency, languageMode, displayCurrencySymbol)}",
+                        text = "Prev: ${formatSignedSectionBalance(data.totalLiabilitiesBase, true, displayCurrency, languageMode, displayCurrencySymbol)}",
                         fontSize = 10.5.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
@@ -1894,7 +1911,7 @@ private fun MiniNetWorthSummaryCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = formatBalance(data.totalLiabilitiesCurrent, displayCurrency, languageMode, displayCurrencySymbol),
+                    text = formatSignedSectionBalance(data.totalLiabilitiesCurrent, true, displayCurrency, languageMode, displayCurrencySymbol),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = SolidExpense,
@@ -1917,10 +1934,12 @@ private fun SectionHeader(
     showOnlyCurrentBalance: Boolean,
     amountView: BalanceSheetAmountView = BalanceSheetAmountView.AMOUNT,
     headerColor: Color,
-    languageMode: LanguageMode = LanguageMode.ENGLISH
+    languageMode: LanguageMode = LanguageMode.ENGLISH,
+    isLiability: Boolean = false
 ) {
     val delta = currentAmount - baseAmount
     val isPrevView = amountView == BalanceSheetAmountView.PREVIOUS_AMOUNT
+    val amountAccentColor = if (isLiability) SolidExpense else MaterialTheme.colorScheme.primary
 
     Row(
         modifier = Modifier
@@ -1944,10 +1963,10 @@ private fun SectionHeader(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Text(
-                    text = formatBalance(focusedAmount, displayCurrency, languageMode, displayCurrencySymbol),
+                    text = formatSignedSectionBalance(focusedAmount, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = amountAccentColor,
                     textAlign = TextAlign.End
                 )
             }
@@ -1958,10 +1977,10 @@ private fun SectionHeader(
                     contentAlignment = Alignment.CenterEnd
                 ) {
                     Text(
-                        text = formatBalance(baseAmount, displayCurrency, languageMode, displayCurrencySymbol),
+                        text = formatSignedSectionBalance(baseAmount, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                         fontSize = if (isPrevView) 14.5.sp else 13.5.sp,
                         fontWeight = if (isPrevView) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isPrevView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (isPrevView) amountAccentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End
                     )
                 }
@@ -1975,14 +1994,14 @@ private fun SectionHeader(
                         horizontalArrangement = Arrangement.End
                     ) {
                         Text(
-                            text = formatBalance(currentAmount, displayCurrency, languageMode, displayCurrencySymbol),
+                            text = formatSignedSectionBalance(currentAmount, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                             fontSize = if (isPrevView) 13.5.sp else 14.5.sp,
                             fontWeight = if (isPrevView) FontWeight.SemiBold else FontWeight.Bold,
-                            color = if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            color = if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else amountAccentColor,
                             textAlign = TextAlign.End
                         )
                         Spacer(modifier = Modifier.width(2.dp))
-                        ChangeIndicator(delta = delta)
+                        ChangeIndicator(delta = delta, invertColor = isLiability)
                     }
                 }
             }
@@ -2001,6 +2020,7 @@ private fun BalanceSheetGroupItem(
     showOnlyCurrentBalance: Boolean,
     amountView: BalanceSheetAmountView = BalanceSheetAmountView.AMOUNT,
     languageMode: LanguageMode,
+    isLiability: Boolean = false,
     onToggleExpand: () -> Unit,
     onToggleIncludeStatus: ((Account, Boolean) -> Unit)?,
     onRequestAdjustCalculation: (Account, Double) -> Unit,
@@ -2008,6 +2028,8 @@ private fun BalanceSheetGroupItem(
 ) {
     val isPrevView = amountView == BalanceSheetAmountView.PREVIOUS_AMOUNT
     val isIncluded = accountCalcConfig.isIncluded(group.parentAccount.id)
+    val amountAccentColor = if (isLiability) SolidExpense else MaterialTheme.colorScheme.primary
+    val reverseTagColor = if (isLiability) SolidExpense else SolidIncome
     val isAdjusted = accountCalcConfig.getAdjustment(group.parentAccount.id) != 0.0 || group.adjustmentAmount != 0.0
     val adjustment = if (accountCalcConfig.getAdjustment(group.parentAccount.id) != 0.0) {
         accountCalcConfig.getAdjustment(group.parentAccount.id)
@@ -2132,13 +2154,13 @@ private fun BalanceSheetGroupItem(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Surface(
                                             shape = RoundedCornerShape(4.dp),
-                                            color = SolidIncome.copy(alpha = 0.15f)
+                                            color = reverseTagColor.copy(alpha = 0.15f)
                                         ) {
                                             Text(
                                                 text = group.dynamicTag,
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = SolidIncome,
+                                                color = reverseTagColor,
                                                 modifier = Modifier.padding(horizontal = 3.5.dp, vertical = 1.dp)
                                             )
                                         }
@@ -2205,10 +2227,10 @@ private fun BalanceSheetGroupItem(
                                 if (showOnlyCurrentBalance) {
                                     val focusedGroupBal = if (isPrevView) group.effectiveBaseBalance else group.effectiveCurrentBalance
                                     Text(
-                                        text = formatBalance(focusedGroupBal, displayCurrency, languageMode, displayCurrencySymbol),
+                                        text = formatSignedSectionBalance(focusedGroupBal, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isIncluded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                                        color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isLiability) SolidExpense else MaterialTheme.colorScheme.onSurface,
                                         textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                         maxLines = 1
                                     )
@@ -2218,10 +2240,10 @@ private fun BalanceSheetGroupItem(
                                         horizontalArrangement = Arrangement.End
                                     ) {
                                         Text(
-                                            text = formatBalance(group.effectiveBaseBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                            text = formatSignedSectionBalance(group.effectiveBaseBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                             fontSize = if (isPrevView) 14.sp else 11.5.sp,
                                             fontWeight = if (isPrevView) FontWeight.Bold else FontWeight.Normal,
-                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) amountAccentColor else MaterialTheme.colorScheme.outline,
                                             textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                             maxLines = 1
                                         )
@@ -2231,15 +2253,15 @@ private fun BalanceSheetGroupItem(
                                             color = MaterialTheme.colorScheme.outline
                                         )
                                         Text(
-                                            text = formatBalance(group.effectiveCurrentBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                            text = formatSignedSectionBalance(group.effectiveCurrentBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                             fontSize = if (isPrevView) 11.5.sp else 14.sp,
                                             fontWeight = if (isPrevView) FontWeight.Normal else FontWeight.Bold,
-                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else if (isLiability) SolidExpense else MaterialTheme.colorScheme.onSurface,
                                             textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                             maxLines = 1
                                         )
                                         Spacer(modifier = Modifier.width(2.dp))
-                                        ChangeIndicator(delta = group.delta)
+                                        ChangeIndicator(delta = group.delta, invertColor = isLiability)
                                     }
                                 }
                             }
@@ -2295,6 +2317,7 @@ private fun BalanceSheetGroupItem(
                                 showOnlyCurrentBalance = showOnlyCurrentBalance,
                                 amountView = amountView,
                                 languageMode = languageMode,
+                                isLiability = isLiability,
                                 onToggleIncludeStatus = onToggleIncludeStatus,
                                 onRequestAdjustCalculation = onRequestAdjustCalculation,
                                 onAccountClick = onAccountClick
@@ -2389,13 +2412,13 @@ private fun BalanceSheetGroupItem(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Surface(
                                     shape = RoundedCornerShape(4.dp),
-                                    color = SolidIncome.copy(alpha = 0.15f)
+                                    color = reverseTagColor.copy(alpha = 0.15f)
                                 ) {
                                     Text(
                                         text = group.dynamicTag,
                                         fontSize = 9.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = SolidIncome,
+                                        color = reverseTagColor,
                                         modifier = Modifier.padding(horizontal = 3.5.dp, vertical = 1.dp)
                                     )
                                 }
@@ -2466,10 +2489,10 @@ private fun BalanceSheetGroupItem(
                         ) {
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(
-                                    text = formatBalance(focusedStandaloneBal, displayCurrency, languageMode, displayCurrencySymbol),
+                                    text = formatSignedSectionBalance(focusedStandaloneBal, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isIncluded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                    color = if (isIncluded) amountAccentColor else MaterialTheme.colorScheme.outline,
                                     textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                     textAlign = TextAlign.End
                                 )
@@ -2485,10 +2508,10 @@ private fun BalanceSheetGroupItem(
                                 contentAlignment = Alignment.CenterEnd
                             ) {
                                 Text(
-                                    text = formatBalance(group.effectiveBaseBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                    text = formatSignedSectionBalance(group.effectiveBaseBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                     fontSize = if (isPrevView) 14.sp else 12.sp,
                                     fontWeight = if (isPrevView) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) amountAccentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                     textAlign = TextAlign.End
                                 )
@@ -2504,15 +2527,15 @@ private fun BalanceSheetGroupItem(
                                         horizontalArrangement = Arrangement.End
                                     ) {
                                         Text(
-                                            text = formatBalance(group.effectiveCurrentBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                            text = formatSignedSectionBalance(group.effectiveCurrentBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                             fontSize = if (isPrevView) 12.sp else 14.sp,
                                             fontWeight = if (isPrevView) FontWeight.Normal else FontWeight.Bold,
-                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                                            color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else amountAccentColor,
                                             textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                             textAlign = TextAlign.End
                                         )
                                         Spacer(modifier = Modifier.width(2.dp))
-                                        ChangeIndicator(delta = group.delta)
+                                        ChangeIndicator(delta = group.delta, invertColor = isLiability)
                                     }
                                 }
                             }
@@ -2560,12 +2583,15 @@ private fun SubAccountRowItem(
     showOnlyCurrentBalance: Boolean,
     amountView: BalanceSheetAmountView = BalanceSheetAmountView.AMOUNT,
     languageMode: LanguageMode,
+    isLiability: Boolean = false,
     onToggleIncludeStatus: ((Account, Boolean) -> Unit)?,
     onRequestAdjustCalculation: (Account, Double) -> Unit,
     onAccountClick: ((Account) -> Unit)? = null
 ) {
     val isPrevView = amountView == BalanceSheetAmountView.PREVIOUS_AMOUNT
     val isIncluded = accountCalcConfig.isIncluded(row.account.id)
+    val amountAccentColor = if (isLiability) SolidExpense else MaterialTheme.colorScheme.primary
+    val reverseTagColor = if (isLiability) SolidExpense else SolidIncome
     val isAdjusted = accountCalcConfig.getAdjustment(row.account.id) != 0.0 || row.adjustmentAmount != 0.0
     val adjustment = if (accountCalcConfig.getAdjustment(row.account.id) != 0.0) {
         accountCalcConfig.getAdjustment(row.account.id)
@@ -2659,13 +2685,13 @@ private fun SubAccountRowItem(
                             Spacer(modifier = Modifier.width(4.dp))
                             Surface(
                                 shape = RoundedCornerShape(4.dp),
-                                color = SolidIncome.copy(alpha = 0.15f)
+                                color = reverseTagColor.copy(alpha = 0.15f)
                             ) {
                                 Text(
                                     text = row.dynamicTag,
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = SolidIncome,
+                                    color = reverseTagColor,
                                     modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                                 )
                             }
@@ -2761,10 +2787,10 @@ private fun SubAccountRowItem(
                     ) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = formatBalance(focusedSubBal, displayCurrency, languageMode, displayCurrencySymbol),
+                                text = formatSignedSectionBalance(focusedSubBal, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isIncluded) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.outline,
+                                color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isLiability) SolidExpense else MaterialTheme.colorScheme.onSurface,
                                 textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                 textAlign = TextAlign.End
                             )
@@ -2780,10 +2806,10 @@ private fun SubAccountRowItem(
                             contentAlignment = Alignment.CenterEnd
                         ) {
                             Text(
-                                text = formatBalance(row.effectiveBaseBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                text = formatSignedSectionBalance(row.effectiveBaseBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                 fontSize = if (isPrevView) 13.5.sp else 12.sp,
                                 fontWeight = if (isPrevView) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) amountAccentColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                 textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                 textAlign = TextAlign.End
                             )
@@ -2799,15 +2825,15 @@ private fun SubAccountRowItem(
                                     horizontalArrangement = Arrangement.End
                                 ) {
                                     Text(
-                                        text = formatBalance(row.effectiveCurrentBalance, displayCurrency, languageMode, displayCurrencySymbol),
+                                        text = formatSignedSectionBalance(row.effectiveCurrentBalance, isLiability, displayCurrency, languageMode, displayCurrencySymbol),
                                         fontSize = if (isPrevView) 12.sp else 13.5.sp,
                                         fontWeight = if (isPrevView) FontWeight.Normal else FontWeight.SemiBold,
-                                        color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                        color = if (!isIncluded) MaterialTheme.colorScheme.outline else if (isPrevView) MaterialTheme.colorScheme.onSurfaceVariant else if (isLiability) SolidExpense else MaterialTheme.colorScheme.onSurface,
                                         textDecoration = if (!isIncluded) TextDecoration.LineThrough else TextDecoration.None,
                                         textAlign = TextAlign.End
                                     )
                                     Spacer(modifier = Modifier.width(2.dp))
-                                    ChangeIndicator(delta = row.delta)
+                                    ChangeIndicator(delta = row.delta, invertColor = isLiability)
                                 }
                             }
                         }
@@ -2845,13 +2871,13 @@ private fun SubAccountRowItem(
 }
 
 @Composable
-private fun ChangeIndicator(delta: Double) {
+private fun ChangeIndicator(delta: Double, invertColor: Boolean = false) {
     when {
         delta > 0.001 -> {
             Text(
                 text = "▲",
                 fontSize = 9.sp,
-                color = SolidIncome,
+                color = if (invertColor) SolidExpense else SolidIncome,
                 fontWeight = FontWeight.Bold
             )
         }
@@ -2859,7 +2885,7 @@ private fun ChangeIndicator(delta: Double) {
             Text(
                 text = "▼",
                 fontSize = 9.sp,
-                color = SolidExpense,
+                color = if (invertColor) SolidIncome else SolidExpense,
                 fontWeight = FontWeight.Bold
             )
         }
